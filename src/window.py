@@ -1,0 +1,410 @@
+"""The main window."""
+
+import os
+import shutil
+import tempfile
+import time
+from gettext import gettext as _
+from gettext import ngettext
+
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+from . import library, metadata, slideshow, wallpaper
+from .worker import Worker
+
+_RESOURCES = '/io/github/daypaper/Daypaper'
+_TRANSITIONS = [slideshow.INSTANT, slideshow.SHORT, slideshow.CONTINUOUS]
+_HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
+
+
+def _kind_text(kind):
+    return {
+        metadata.CLOCK: _('Follows the clock'),
+        metadata.SOLAR: _('Follows the sun'),
+        metadata.APPEARANCE: _('Follows light and dark style'),
+        metadata.EVEN: _('Spread over the day'),
+        metadata.SINGLE: _('Doesn’t change'),
+    }[kind]
+
+
+def _summary(schedule):
+    count = len(schedule.images)
+    images = ngettext('{} image', '{} images', count).format(count)
+    return f'{images} · {_kind_text(schedule.kind)}'
+
+
+def _error_text(code):
+    return {
+        'not-heic': _('This isn’t a HEIC file, or it is damaged.'),
+        'damaged': _('The file is damaged and can’t be read.'),
+        'codec': _('Support for HEIC images is missing. Install “libheif-freeworld” '
+                   'from RPM Fusion, then try again.'),
+        'disk-full': _('There isn’t enough free disk space.'),
+        'write': _('The wallpaper couldn’t be read or saved.'),
+        'memory': _('There isn’t enough free memory.'),
+    }.get(code, _('Something went wrong while reading the file.'))
+
+
+@Gtk.Template(resource_path=f'{_RESOURCES}/ui/wallpaper-row.ui')
+class WallpaperRow(Adw.ActionRow):
+    __gtype_name__ = 'DaypaperWallpaperRow'
+
+    thumbnail = Gtk.Template.Child()
+    active_icon = Gtk.Template.Child()
+    delete_button = Gtk.Template.Child()
+
+    def __init__(self, item, active):
+        super().__init__()
+        self.item = item
+        self.set_title(GLib.markup_escape_text(item.name))
+        self.set_subtitle(f'{_kind_text(item.schedule.kind)} · '
+                          f'{GLib.format_size(item.disk_size)}')
+        self.thumbnail.set_filename(item.thumbnail)
+        self.set_active(active)
+
+    def set_active(self, active):
+        self.active_icon.set_visible(active)
+
+
+@Gtk.Template(resource_path=f'{_RESOURCES}/ui/window.ui')
+class Window(Adw.ApplicationWindow):
+    __gtype_name__ = 'DaypaperWindow'
+
+    toasts = Gtk.Template.Child()
+    navigation = Gtk.Template.Child()
+    home_stack = Gtk.Template.Child()
+    home_open_button = Gtk.Template.Child()
+    library_list = Gtk.Template.Child()
+    preview_page = Gtk.Template.Child()
+    preview_stack = Gtk.Template.Child()
+    error_status = Gtk.Template.Child()
+    notice = Gtk.Template.Child()
+    picture = Gtk.Template.Child()
+    time_box = Gtk.Template.Child()
+    time_label = Gtk.Template.Child()
+    time_scale = Gtk.Template.Child()
+    style_toggle = Gtk.Template.Child()
+    summary_label = Gtk.Template.Child()
+    options_group = Gtk.Template.Child()
+    transition_row = Gtk.Template.Child()
+    size_row = Gtk.Template.Child()
+    bottom_stack = Gtk.Template.Child()
+    set_button = Gtk.Template.Child()
+    progress_bar = Gtk.Template.Child()
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._file = None
+        self._schedule = None
+        self._entries = []
+        self._previews = {}
+        self._preview_folder = None
+        self._preview_worker = None
+        self._convert_worker = None
+        self._convert_folder = None
+        self._deleting = {}
+
+        self._interface = Gio.Settings.new('org.gnome.desktop.interface')
+        self._background = Gio.Settings.new('org.gnome.desktop.background')
+        self._background.connect('changed', self._on_background_changed)
+        self._settings = Gio.Settings.new(self.get_application().get_application_id())
+        self._settings.bind('window-width', self, 'default-width', Gio.SettingsBindFlags.DEFAULT)
+        self._settings.bind('window-height', self, 'default-height', Gio.SettingsBindFlags.DEFAULT)
+        self._settings.bind('transition', self.transition_row, 'selected',
+                            Gio.SettingsBindFlags.DEFAULT)
+        self._settings.bind('image-size', self.size_row, 'selected',
+                            Gio.SettingsBindFlags.DEFAULT)
+
+        action = Gio.SimpleAction.new('open', None)
+        action.connect('activate', self._on_open)
+        self.add_action(action)
+
+        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        drop.connect('drop', self._on_drop)
+        self.add_controller(drop)
+
+        library.clean_up()
+        self._show_library()
+
+    # Library
+
+    def _show_library(self):
+        self.library_list.remove_all()
+        items = [w for w in library.wallpapers() if w.id not in self._deleting]
+        for item in items:
+            row = WallpaperRow(item, wallpaper.is_active(item))
+            row.connect('activated', self._on_row_activated)
+            row.delete_button.connect('clicked', self._on_delete, row)
+            self.library_list.append(row)
+        self.home_stack.set_visible_child_name('library' if items else 'empty')
+        self.home_open_button.set_visible(bool(items))
+
+    def _on_background_changed(self, *_args):
+        for row in self.library_list:
+            row.set_active(wallpaper.is_active(row.item))
+
+    def _on_row_activated(self, row):
+        self._apply(row.item)
+
+    def _apply(self, item):
+        try:
+            current = wallpaper.apply(item)
+        except (OSError, GLib.Error):
+            self._toast(_('Couldn’t set the wallpaper'))
+            return False
+        self._toast(_('Wallpaper set') if current else
+                    _('Wallpaper set, but its times won’t be updated automatically'))
+        return True
+
+    def _toast(self, title):
+        self.toasts.dismiss_all()  # only the latest message matters
+        self.toasts.add_toast(Adw.Toast(title=title))
+
+    def _on_delete(self, _button, row):
+        item = row.item
+        toast = Adw.Toast(title=_('“{}” deleted').format(item.name),
+                          button_label=_('_Undo'), use_markup=False)
+        toast.connect('button-clicked', self._on_undo_delete, item)
+        toast.connect('dismissed', self._on_delete_final, item)
+        self.toasts.dismiss_all()
+        self._deleting[item.id] = item
+        self._show_library()
+        self.toasts.add_toast(toast)
+
+    def _on_undo_delete(self, _toast, item):
+        self._deleting.pop(item.id, None)
+        self._show_library()
+
+    def _on_delete_final(self, _toast, item):
+        if self._deleting.pop(item.id, None):
+            if wallpaper.is_active(item):
+                wallpaper.reset()
+            item.delete()
+
+    # Opening
+
+    def _on_open(self, *_args):
+        images = Gtk.FileFilter(name=_('HEIC Images'))
+        for mime_type in _HEIC_TYPES:
+            images.add_mime_type(mime_type)
+        for suffix in ('heic', 'heif'):
+            images.add_suffix(suffix)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(images)
+        dialog = Gtk.FileDialog(title=_('Open Wallpaper'), filters=filters, modal=True)
+        dialog.open(self, None, self._on_open_finished)
+
+    def _on_open_finished(self, dialog, result):
+        try:
+            self.open_file(dialog.open_finish(result))
+        except GLib.Error:
+            pass  # closed without choosing
+
+    def _on_drop(self, _target, files, _x, _y):
+        files = files.get_files()
+        if not files:
+            return False
+        self.open_file(files[0])
+        return True
+
+    def open_file(self, file):
+        if self._convert_worker:
+            self._toast(_('Wait for the current wallpaper to finish'))
+            return
+        if not file.get_path():
+            self._toast(_('Only files on this computer can be opened'))
+            return
+        self._close_preview()
+        self._file = file
+        name = GLib.filename_display_basename(file.get_path())
+        self.preview_page.set_title(os.path.splitext(name)[0])
+        self.preview_stack.set_visible_child_name('loading')
+        self.notice.set_revealed(False)
+        self.bottom_stack.set_visible(False)
+        if self.navigation.get_visible_page() is not self.preview_page:
+            self.navigation.push(self.preview_page)
+
+        self._preview_folder = tempfile.mkdtemp(prefix='daypaper-')
+        self._preview_worker = Worker(
+            ['preview', file.get_path(), self._preview_folder], self._on_preview_event)
+
+    def _close_preview(self):
+        if self._preview_worker:
+            self._preview_worker.cancel()
+            self._preview_worker = None
+        if self._preview_folder:
+            shutil.rmtree(self._preview_folder, ignore_errors=True)
+            self._preview_folder = None
+        self._previews = {}
+        self._schedule = None
+        self.picture.set_paintable(None)
+
+    # Preview
+
+    def _on_preview_event(self, event):
+        if event['event'] == 'info':
+            self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
+        elif event['event'] == 'image':
+            self._previews[event['index']] = Gdk.Texture.new_from_filename(event['path'])
+            self._update_picture()
+            self.preview_stack.set_visible_child_name('preview')
+            self.bottom_stack.set_visible(True)
+        elif event['event'] == 'error':
+            self._preview_worker = None
+            self._show_error(event['code'])
+        else:
+            self._preview_worker = None
+
+    def _show_error(self, code):
+        self.error_status.set_description(_error_text(code))
+        self.preview_stack.set_visible_child_name('error')
+        self.bottom_stack.set_visible(False)
+        self.notice.set_revealed(False)
+
+    def _show_schedule(self, schedule):
+        self._schedule = schedule
+        self.summary_label.set_label(_summary(schedule))
+        self.time_box.set_visible(schedule.is_dynamic)
+        self.transition_row.set_visible(schedule.is_dynamic)
+        self.style_toggle.set_visible(schedule.kind == metadata.APPEARANCE)
+        self.notice.set_title({
+            metadata.EVEN: _('This file has no schedule, so its images are spread evenly '
+                             'over the day'),
+            metadata.SINGLE: _('This is an ordinary picture, so it won’t change '
+                               'during the day'),
+        }.get(schedule.kind, ''))
+        self.notice.set_revealed(schedule.kind in (metadata.EVEN, metadata.SINGLE))
+        if schedule.is_dynamic:
+            self._entries = slideshow.day_entries(schedule)
+            now = time.localtime()
+            self.time_scale.set_value(now.tm_hour * 60 + now.tm_min)
+        dark = Adw.StyleManager.get_default().get_dark()
+        self.style_toggle.set_active_name('dark' if dark else 'light')
+        self._update_time()
+
+    def _update_time(self):
+        minutes = int(self.time_scale.get_value())
+        moment = GLib.DateTime.new_local(2000, 1, 1, minutes // 60, minutes % 60, 0)
+        twelve = self._interface.get_string('clock-format') == '12h'
+        text = moment.format('%-I:%M %p' if twelve else '%H:%M')
+        self.time_label.set_label(text)
+        self.time_scale.update_property([Gtk.AccessibleProperty.VALUE_TEXT], [text])
+
+    def _update_picture(self):
+        if not self._schedule or not self._previews:
+            return
+        if self._schedule.is_dynamic:
+            wanted = slideshow.image_at(self._entries, self.time_scale.get_value() * 60)
+        elif self._schedule.kind == metadata.APPEARANCE:
+            dark = self.style_toggle.get_active_name() == 'dark'
+            wanted = self._schedule.dark if dark else self._schedule.light
+        else:
+            wanted = 0
+        # Until everything is loaded, show the closest image there is.
+        nearest = min(self._previews, key=lambda index: abs(index - wanted))
+        self.picture.set_paintable(self._previews[nearest])
+
+    @Gtk.Template.Callback()
+    def on_time_changed(self, _scale):
+        self._update_time()
+        self._update_picture()
+
+    @Gtk.Template.Callback()
+    def on_style_changed(self, *_args):
+        self._update_picture()
+
+    @Gtk.Template.Callback()
+    def on_preview_hidden(self, _page):
+        self._cancel_conversion()
+        self._close_preview()
+
+    # Converting
+
+    def _display_sizes(self):
+        if self.size_row.get_selected() == 1:
+            return 'original'
+        sizes = []
+        for monitor in self.get_display().get_monitors():
+            area, scale = monitor.get_geometry(), monitor.get_scale()
+            sizes.append(f'{round(area.width * scale)}x{round(area.height * scale)}')
+        return ','.join(sizes) or 'original'
+
+    def _set_converting(self, converting):
+        self.bottom_stack.set_visible_child_name('progress' if converting else 'set')
+        self.options_group.set_sensitive(not converting)
+        self.progress_bar.set_fraction(0)
+        self.progress_bar.set_text(_('Preparing…'))
+
+    @Gtk.Template.Callback()
+    def on_set_clicked(self, _button):
+        # Decoding twice at once would only slow both down.
+        if self._preview_worker:
+            self._preview_worker.cancel()
+            self._preview_worker = None
+        try:
+            self._convert_folder = library.partial_folder()
+        except OSError:
+            self._toast(_('Couldn’t save the wallpaper'))
+            return
+        self._set_converting(True)
+        self._convert_worker = Worker(
+            ['convert', self._file.get_path(), self._convert_folder, self._display_sizes()],
+            self._on_convert_event)
+
+    @Gtk.Template.Callback()
+    def on_cancel_clicked(self, _button):
+        self._cancel_conversion()
+
+    def _cancel_conversion(self):
+        if self._convert_worker:
+            self._convert_worker.cancel()
+            self._end_conversion()
+
+    def _end_conversion(self):
+        self._convert_worker = None
+        if self._convert_folder:
+            shutil.rmtree(self._convert_folder, ignore_errors=True)
+            self._convert_folder = None
+        self._set_converting(False)
+
+    def _on_convert_event(self, event):
+        if event['event'] == 'progress':
+            done, total = event['done'], event['total']
+            self.progress_bar.set_fraction(done / total)
+            self.progress_bar.set_text(
+                _('Converting image {done} of {total}').format(
+                    done=min(done + 1, total), total=total))
+        elif event['event'] == 'error':
+            self._end_conversion()
+            self._show_error(event['code'])
+        else:
+            self._finish_conversion(event)
+
+    def _finish_conversion(self, event):
+        path = self._file.get_path()
+        try:
+            source = [os.path.basename(path), os.path.getsize(path)]
+            earlier = [w for w in library.wallpapers() if w.source == source]
+            item = library.add(
+                self._convert_folder, self.preview_page.get_title(), source,
+                metadata.Schedule.from_dict(event['schedule']), event['images'],
+                _TRANSITIONS[self.transition_row.get_selected()])
+        except OSError:
+            self._end_conversion()
+            self._show_error('write')
+            return
+        self._convert_folder = None  # now part of the library
+        self._end_conversion()
+        if self._apply(item):
+            for old in earlier:  # replaced by the new conversion
+                self._deleting.pop(old.id, None)
+                old.delete()
+        self._show_library()
+        self.navigation.pop()
+
+    def do_close_request(self):
+        self._cancel_conversion()
+        self._close_preview()
+        for item in list(self._deleting.values()):
+            self._on_delete_final(None, item)
+        return Adw.ApplicationWindow.do_close_request(self)

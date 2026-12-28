@@ -1,0 +1,70 @@
+"""The application."""
+
+from gettext import gettext as _
+
+import gi
+
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+from . import wallpaper  # noqa: E402
+
+
+class Application(Adw.Application):
+    def __init__(self, application_id, version):
+        super().__init__(application_id=application_id,
+                         flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        self._version = version
+        self.add_main_option('refresh', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             _('Update the schedule of the current wallpaper and exit'), None)
+        self.add_main_option('version', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             _('Show the version and exit'), None)
+
+    def do_handle_local_options(self, options):
+        if options.contains('version'):
+            print(self._version)
+            return 0
+        if options.contains('refresh'):
+            wallpaper.refresh()
+            return 0
+        return -1
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        for name, callback, shortcuts in (
+                ('about', self._show_about, []),
+                ('quit', self._quit, ['<Control>q'])):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect('activate', callback)
+            self.add_action(action)
+            self.set_accels_for_action(f'app.{name}', shortcuts)
+        self.set_accels_for_action('win.open', ['<Control>o'])
+        self.set_accels_for_action('window.close', ['<Control>w'])
+
+    def _window(self):
+        from .window import Window
+        return self.get_active_window() or Window(application=self)
+
+    def do_activate(self):
+        self._window().present()
+
+    def do_open(self, files, _count, _hint):
+        window = self._window()
+        window.present()
+        window.open_file(files[0])
+
+    def _quit(self, *_args):
+        for window in self.get_windows():
+            window.close()
+
+    def _show_about(self, *_args):
+        dialog = Adw.AboutDialog(
+            application_name='Daypaper',
+            application_icon=self.get_application_id(),
+            version=self._version,
+            developer_name='Martin Eick',
+            license_type=Gtk.License.MIT_X11,
+            comments=_('Use dynamic wallpapers from macOS on your desktop'))
+        dialog.present(self.get_active_window())

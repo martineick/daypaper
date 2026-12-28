@@ -1,0 +1,22 @@
+#!@python@
+import gettext
+import locale
+import signal
+import sys
+
+sys.path.insert(1, '@pkgdatadir@')
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+try:
+    locale.setlocale(locale.LC_ALL, '')
+except locale.Error:
+    pass
+for module in (locale, gettext):
+    module.bindtextdomain('daypaper', '@localedir@')
+    module.textdomain('daypaper')
+
+from gi.repository import Gio
+
+from daypaper.main import Application
+
+Gio.Resource.load('@pkgdatadir@/@app_id@.gresource')._register()
+sys.exit(Application('@app_id@', '@version@').run(sys.argv))

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="libadwaita" version="1.8"/>
+  <template class="DaypaperWallpaperRow" parent="AdwActionRow">
+    <property name="activatable">True</property>
+    <property name="title-lines">1</property>
+    <property name="tooltip-text" translatable="yes">Set as Wallpaper</property>
+    <child type="prefix">
+      <object class="AdwClamp">
+        <property name="maximum-size">96</property>
+        <property name="valign">center</property>
+        <property name="margin-top">9</property>
+        <property name="margin-bottom">9</property>
+        <property name="child">
+          <object class="AdwClamp">
+            <property name="orientation">vertical</property>
+            <property name="maximum-size">54</property>
+            <property name="child">
+              <object class="GtkPicture" id="thumbnail">
+                <property name="width-request">96</property>
+                <property name="height-request">54</property>
+                <property name="can-shrink">True</property>
+                <property name="content-fit">cover</property>
+                <property name="overflow">hidden</property>
+                <property name="accessible-role">presentation</property>
+                <style><class name="thumbnail"/></style>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child type="suffix">
+      <object class="GtkImage" id="active_icon">
+        <property name="icon-name">object-select-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Current Wallpaper</property>
+        <style><class name="accent"/></style>
+      </object>
+    </child>
+    <child type="suffix">
+      <object class="GtkButton" id="delete_button">
+        <property name="icon-name">user-trash-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Delete</property>
+        <property name="valign">center</property>
+        <style><class name="flat"/></style>
+      </object>
+    </child>
+  </template>
+</interface>

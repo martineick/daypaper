@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Daypaper
+Comment=Use dynamic wallpapers from macOS on your desktop
+Exec=@bindir@/daypaper %f
+Icon=io.github.daypaper.Daypaper
+Terminal=false
+Categories=GNOME;GTK;Utility;
+Keywords=wallpaper;background;dynamic;heic;macos;
+MimeType=image/heic;image/heif;
+StartupNotify=true

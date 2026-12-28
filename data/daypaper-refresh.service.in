@@ -1,0 +1,6 @@
+[Unit]
+Description=Update the schedule of the dynamic wallpaper
+
+[Service]
+Type=oneshot
+ExecStart=@bindir@/daypaper --refresh

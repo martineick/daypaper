@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the dynamic wallpaper in step with the sun and the clock
+
+[Timer]
+OnStartupSec=30
+# Just after clocks change for daylight saving.
+OnCalendar=*-*-* 03:05:00
+OnTimezoneChange=true
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,6 @@
+data/io.github.daypaper.Daypaper.desktop.in
+data/ui/window.ui
+data/ui/wallpaper-row.ui
+data/ui/shortcuts-dialog.ui
+src/main.py
+src/window.py
