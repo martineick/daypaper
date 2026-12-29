@@ -57,8 +57,9 @@ You need Flatpak, which most distributions include. If yours doesn't, see
 the GNOME runtime from Flathub, which can take a few minutes. HEIC support is
 included.
 
-Daypaper doesn't update itself yet. To update, download and open the new version
-from the [releases page](https://github.com/martineick/daypaper/releases).
+Daypaper then updates together with your other Flatpak apps, through your software app
+or `flatpak update`. If you have version 1.2 or older, install the new file once to
+start getting updates.
 
 ## Build it yourself
 

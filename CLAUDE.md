@@ -56,4 +56,6 @@ Breakpoint handlers run during GTK's layout, where size changes are ignored, so 
 
 ## Flatpak
 
+To release: update the version in `meson.build` and the release notes in the metainfo, commit, push and tag, then run `build-aux/flatpak/publish.sh OUTPUT-FOLDER` (add `--dry-run` to only build). It publishes the signed update source to the `gh-pages` branch, which installed copies update from, and makes `daypaper.flatpak`, which must be attached to the GitHub release under exactly that name. Publishing reaches every user, so only do it when asked. The signing key is outside the project and must never be committed.
+
 The manifest in `build-aux/flatpak` is for testing and GitHub bundles only. Flathub rejects AI-generated or AI-assisted manifests, and AI may not open or write its pull requests, so don't produce anything meant for a Flathub submission. Keep the permissions as they are: no file, network or settings access.
