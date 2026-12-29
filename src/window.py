@@ -40,6 +40,7 @@ def _result_text(result):
                          'change it in your system’s settings.'),
         portal.UNAVAILABLE: _('Your desktop doesn’t let apps change the wallpaper'),
         wallpaper.NOT_KEPT: _('Wallpaper set, but it may stop changing after you log out'),
+        wallpaper.FAILED: _('Couldn’t set the wallpaper'),
     }[result]
 
 
@@ -196,16 +197,13 @@ class Window(Adw.ApplicationWindow):
 
         def on_applied(result):
             application.release()
-            self._toast(_result_text(result))
+            if result:
+                self._toast(_result_text(result))
             if on_success and result in (portal.SUCCESS, wallpaper.NOT_KEPT):
                 on_success()
 
         application.hold()  # finish even if the window is closed
-        try:
-            self._controller.apply(item, on_applied)
-        except OSError:
-            application.release()
-            self._toast(_('Couldn’t set the wallpaper'))
+        self._controller.apply(item, on_applied)
 
     def _on_stop(self, _button):
         self._controller.stop()

@@ -5,6 +5,7 @@ kept out of the interface's process. Progress is reported as JSON lines.
 
     python3 -m daypaper.convert preview FILE FOLDER
     python3 -m daypaper.convert convert FILE FOLDER WIDTHxHEIGHT[,...]|original
+    python3 -m daypaper.convert blend FIRST SECOND FRACTION TARGET
 """
 
 import ctypes
@@ -13,6 +14,7 @@ import json
 import os
 import signal
 import sys
+import tempfile
 
 from PIL import Image
 
@@ -91,10 +93,32 @@ def convert(source, folder, displays):
     _report('done', schedule=schedule.to_dict(), images=names)
 
 
+def blend(first, second, fraction, target):
+    """Mix two converted images. Nothing ever sees a half-written result."""
+    with Image.open(first) as one, Image.open(second) as two:
+        if one.size != two.size:
+            _report('error', code='size', message='The images differ in size')
+            return
+        mixed = Image.blend(one.convert('RGB'), two.convert('RGB'), fraction)
+    descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.',
+                                             suffix='.jpg')
+    try:
+        with os.fdopen(descriptor, 'wb') as file:
+            mixed.save(file, 'JPEG', quality=95, subsampling=0)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+    _report('done')
+
+
 def main(arguments):
     try:
         if arguments[0] == 'preview':
             preview(arguments[1], arguments[2])
+        elif arguments[0] == 'blend':
+            blend(arguments[1], arguments[2], float(arguments[3]), arguments[4])
         else:
             convert(arguments[1], arguments[2], _parse_displays(arguments[3]))
     except HeifError as error:

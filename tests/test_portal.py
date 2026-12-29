@@ -44,7 +44,7 @@ def settle():
 class Case(unittest.TestCase):
     def setUp(self):
         self.settings = Gio.Settings.new(APP_ID)
-        for key in ('current', 'shown'):
+        for key in ('current', 'shown', 'blend'):
             self.settings.reset(key)
 
     def desktop(self, *arguments):
@@ -66,6 +66,14 @@ class Case(unittest.TestCase):
 
     def files(self):
         return [entry['file'] for entry in self.requests()]
+
+    def add_pictures(self, schedule):
+        """Add a wallpaper with real pictures, which can be mixed."""
+        from PIL import Image
+        item = self.add(schedule)
+        for index in schedule.images:
+            Image.new('RGB', (64, 36), (index * 90, 90, 90)).save(item.image_path(index))
+        return item
 
     def add(self, schedule):
         folder = library.partial_folder()
@@ -116,6 +124,25 @@ class Applying(Case):
         self.desktop('missing')
         self.assertEqual(self.apply(self.add(CLOCK))[1], portal.UNAVAILABLE)
 
+    def test_stopped_while_the_picture_is_made(self):
+        self.desktop('allow')
+        item, results = self.add_pictures(CLOCK), []
+        controller = wallpaper.Controller(APP_ID, self.settings, portal.Portal(APP_ID))
+        with mock.patch.object(wallpaper, 'datetime') as clock:
+            clock.now.return_value = datetime(2026, 1, 1, 11, 50)
+            controller.apply(item, results.append)
+            controller.stop()
+            self.assertTrue(wait(lambda: results))
+        self.assertEqual((results, self.files()), ([None], []))
+        self.assertFalse(controller.is_active(item))
+
+    def test_missing_picture(self):
+        self.desktop('allow')
+        item = self.add(CLOCK)
+        for index in (0, 1):
+            os.unlink(item.image_path(index))
+        self.assertEqual(self.apply(item)[1], wallpaper.FAILED)
+
     def test_no_start_at_login(self):
         self.desktop('no-autostart')
         item = self.add(CLOCK)
@@ -129,7 +156,7 @@ class Applying(Case):
         self.assertFalse(self.started or self.requests('RequestBackground'))
 
 
-class Changing(Case):
+class Running(Case):
     def start(self, item, now=MORNING):
         self.settings.set_string('current', item.id if item else '')
         process = background.Background(APP_ID)
@@ -144,6 +171,8 @@ class Changing(Case):
         settle()
         return process
 
+
+class Changing(Running):
     def test_changes_once_per_picture(self):
         self.desktop('allow')
         process = self.start(self.add(CLOCK))
@@ -196,6 +225,72 @@ class Changing(Case):
         code = ('import sys; sys.path.insert(0, sys.argv[1]); import daypaper.background; '
                 'sys.exit(any("Gtk" in name for name in sys.modules))')
         subprocess.run([sys.executable, '-c', code, os.environ['DAYPAPER_PATH']], check=True)
+
+
+class Mixing(Running):
+    def minute(self, process, minute, hour=11):
+        process.now = datetime(2026, 1, 1, hour, minute, 30)
+        process.update()
+        self.assertTrue(wait(lambda: not process._busy))
+
+    def blends(self):
+        folder = os.path.join(_DATA.name, 'daypaper', 'blends')
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_mixes_before_a_change(self):
+        self.desktop('allow')
+        item = self.add_pictures(CLOCK)
+        process = self.start(item)
+        for minute in range(44, 60):
+            self.minute(process, minute)
+            shown = self.settings.get_string('shown')
+            self.assertTrue(os.path.exists(shown))
+            self.assertLessEqual(len(self.blends()), 3)
+        self.minute(process, 0, 12)
+        self.minute(process, 1, 12)
+        steps = [f'{item.id}-0-1-{round(n / 15 * 1000):03}.jpg' for n in range(1, 15)]
+        settle()
+        self.assertEqual(self.files(), ['0.jpg', *steps, '1.jpg'])
+        self.assertEqual(self.blends(), steps[-2:])
+
+    def test_can_switch_without_mixing(self):
+        self.settings.set_boolean('blend', False)
+        self.desktop('allow')
+        process = self.start(self.add_pictures(CLOCK))
+        self.minute(process, 55)
+        self.minute(process, 0, 12)
+        settle()
+        self.assertEqual(self.files(), ['0.jpg', '1.jpg'])
+
+    def test_shows_the_image_if_mixing_fails(self):
+        self.desktop('allow')
+        process = self.start(self.add(CLOCK))  # these aren't real pictures
+        self.minute(process, 55)
+        settle()
+        self.assertEqual(self.files(), ['0.jpg'])
+
+    def test_choice_changed_while_mixing(self):
+        self.desktop('allow')
+        first, second = self.add_pictures(CLOCK), self.add_pictures(APPEARANCE)
+        process = self.start(first)
+        process.now = datetime(2026, 1, 1, 11, 55)
+        process.update()
+        self.assertTrue(process._busy)
+        self.settings.set_string('current', second.id)
+        self.assertTrue(wait(lambda: self.settings.get_string('shown') == second.image_path(0)))
+        settle()
+        self.assertEqual(self.files(), ['0.jpg', '0.jpg'])
+
+    def test_stopped_while_mixing(self):
+        self.desktop('allow')
+        process = self.start(self.add_pictures(CLOCK))
+        process.now = datetime(2026, 1, 1, 11, 55)
+        process.update()
+        self.settings.set_string('current', '')
+        self.assertTrue(wait(lambda: not process._busy))
+        settle()
+        self.assertEqual(self.files(), ['0.jpg'])
+        process.quit.assert_called()
 
 
 if __name__ == '__main__':

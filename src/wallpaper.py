@@ -2,13 +2,15 @@
 
 import os
 import sys
+from datetime import datetime
 from gettext import gettext as _
 
 from gi.repository import Gio, GLib
 
-from . import background, portal
+from . import background, blend, portal
 
 NOT_KEPT = 'not-kept'  # set, but the desktop won't start Daypaper at login
+FAILED = 'failed'      # the picture couldn't be read
 
 
 class Controller:
@@ -22,16 +24,25 @@ class Controller:
         return self._settings.get_string('current') == wallpaper.id
 
     def apply(self, wallpaper, callback):
-        """Set a wallpaper. `callback` receives a portal result or NOT_KEPT.
+        """Set a wallpaper. `callback` receives a portal result, NOT_KEPT,
+        FAILED, or None if something else was chosen meanwhile.
 
         The first picture is set from here, so that the desktop asks for
         permission while the window is open.
         """
         self._latest += 1
         attempt = self._latest
-        path = wallpaper.path_now(dark=self._portal.is_dark())
 
-        def on_set(result):
+        def on_ready(path):
+            if attempt != self._latest:
+                callback(None)
+                return
+            try:
+                self._portal.set_wallpaper(path, lambda result: on_set(path, result))
+            except OSError:
+                callback(FAILED)
+
+        def on_set(path, result):
             if result != portal.SUCCESS or attempt != self._latest:
                 callback(result)
                 return
@@ -50,7 +61,7 @@ class Controller:
                     self._forget()
                 callback(result)
 
-        self._portal.set_wallpaper(path, on_set)
+        blend.prepare(wallpaper, self._settings, datetime.now(), self._portal.is_dark(), on_ready)
 
     def stop(self):
         """Leave the desktop as it is from now on."""

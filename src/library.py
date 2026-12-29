@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from gi.repository import GLib
 
-from . import day, metadata
+from . import metadata
 
 _PARTIAL = '.partial-'
 
@@ -55,10 +55,6 @@ class Wallpaper:
     def disk_size(self):
         with os.scandir(self.folder) as files:
             return sum(file.stat().st_size for file in files)
-
-    def path_now(self, now=None, dark=False):
-        """Return the picture to show at a local time."""
-        return self.image_path(day.image_now(self.schedule, now, dark))
 
     def save(self):
         data = {'name': self.name, 'source': self.source,

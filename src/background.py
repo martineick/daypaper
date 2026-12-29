@@ -9,7 +9,7 @@ from datetime import datetime
 
 from gi.repository import Gio, GLib
 
-from . import library, portal
+from . import blend, library, portal
 
 _INTERVAL = 60  # seconds
 
@@ -23,7 +23,7 @@ class Background(Gio.Application):
         super().__init__(application_id=application_id(app_id))
         self._app_id = app_id
         self._portal = None
-        self._setting = False
+        self._busy = False
 
     def do_activate(self):
         if not self._portal:
@@ -51,21 +51,29 @@ class Background(Gio.Application):
         if not wallpaper or not wallpaper.schedule.changes:
             self.quit()
             return
-        if self._setting:
+        if self._busy:
             return  # checked again when that is done
-        path = wallpaper.path_now(self._now(), self._portal.is_dark())
+        self._busy = True
+        blend.prepare(wallpaper, self._settings, self._now(), self._portal.is_dark(),
+                      lambda path: self._show(wallpaper, path))
+
+    def _show(self, wallpaper, path):
+        self._busy = False
+        if self._settings.get_string('current') != wallpaper.id:
+            self.update()  # the choice changed while the picture was made
+            return
         if path == self._settings.get_string('shown'):
             return
 
         def on_set(result):
-            self._setting = False
+            self._busy = False
             # After a failure, try again at the next check.
             if result == portal.SUCCESS:
                 self._settings.set_string('shown', path)
                 self.update()  # the choice may have changed meanwhile
 
-        self._setting = True
+        self._busy = True
         try:
             self._portal.set_wallpaper(path, on_set)
         except OSError:
-            self._setting = False
+            self._busy = False

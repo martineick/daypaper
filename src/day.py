@@ -4,6 +4,8 @@ from datetime import datetime
 
 from . import metadata, solar
 
+BLEND = 15 * 60  # seconds before a change in which the next image fades in
+
 
 def day_entries(schedule, now=None):
     """Return today's sorted [seconds since midnight, image] list."""
@@ -35,6 +37,35 @@ def image_at(entries, seconds):
     return current
 
 
+def mix_at(entries, seconds):
+    """Return (image, next image, how much of the next one shows, from 0 to 1).
+
+    It moves in whole minutes, as the desktop picture does.
+    """
+    if len(entries) < 2:
+        return entries[0][1], entries[0][1], 0
+    position = max((i for i, entry in enumerate(entries) if entry[0] <= seconds), default=-1)
+    start, image = entries[position]
+    end, following = entries[(position + 1) % len(entries)]
+    duration = min(BLEND, (end - start) % 86400 / 2)
+    minutes = (duration - (end - seconds) % 86400) // 60
+    return image, following, max(0, minutes * 60 / duration)
+
+
+def mix_now(schedule, now=None, dark=False):
+    """Return what mix_at does, for a schedule at a local time."""
+    # Images without a schedule may have nothing in common, so they aren't mixed.
+    if schedule.kind not in (metadata.CLOCK, metadata.SOLAR):
+        image = image_now(schedule, now, dark)
+        return image, image, 0
+    now = now or datetime.now()
+    return mix_at(day_entries(schedule, now), _seconds(now))
+
+
+def _seconds(now):
+    return now.hour * 3600 + now.minute * 60 + now.second
+
+
 def image_now(schedule, now=None, dark=False):
     """Return the image a schedule calls for at a local time."""
     if schedule.kind == metadata.APPEARANCE:
@@ -42,5 +73,4 @@ def image_now(schedule, now=None, dark=False):
     if schedule.kind == metadata.SINGLE:
         return 0
     now = now or datetime.now()
-    return image_at(day_entries(schedule, now),
-                    now.hour * 3600 + now.minute * 60 + now.second)
+    return image_at(day_entries(schedule, now), _seconds(now))

@@ -147,6 +147,46 @@ class Day(unittest.TestCase):
                 self.assertEqual(
                     day.image_now(self.clock, datetime.fromtimestamp(moment)), image, zone)
 
+    def test_mix(self):
+        entries = [[6 * 3600, 0], [12 * 3600, 1]]
+
+        def mix(hour, minute, second=0):
+            return day.mix_at(entries, hour * 3600 + minute * 60 + second)
+        self.assertEqual(mix(6, 0), (0, 1, 0))
+        self.assertEqual(mix(11, 45), (0, 1, 0))
+        self.assertEqual(mix(11, 46, 59), (0, 1, 1 / 15))
+        self.assertEqual(mix(11, 59, 59), (0, 1, 14 / 15))
+        self.assertEqual(mix(12, 0), (1, 0, 0))
+        self.assertEqual(mix(5, 50), (1, 0, 5 / 15))  # carried over from yesterday
+        self.assertEqual(day.mix_at([[0, 0], [43200, 1]], 86399), (1, 0, 14 / 15))
+        self.assertEqual(day.mix_at([[0, 3]], 100), (3, 3, 0))
+
+    def test_mix_takes_at_most_half_the_time(self):
+        entries = [[0, 0], [600, 1], [1200, 2]]
+        self.assertEqual([day.mix_at(entries, 600 + 60 * m)[2] for m in range(10)],
+                         [0, 0, 0, 0, 0, 0, 0.2, 0.4, 0.6, 0.8])
+        tiny = [[0, 0], [30, 1], [60, 2]]
+        self.assertEqual({day.mix_at(tiny, s)[2] for s in range(60)}, {0})
+
+    def test_mix_shows_the_same_image_as_image_at(self):
+        for entries in ([[0, 0], [43200, 1]], [[3600, 2], [7200, 0], [80000, 1]]):
+            for second in range(0, 86400, 37):
+                image, _next, fraction = day.mix_at(entries, second)
+                self.assertEqual(image, day.image_at(entries, second))
+                self.assertTrue(0 <= fraction < 1)
+
+    def test_mix_when_the_clock_changes(self):
+        with TimeZone('Europe/Oslo'):
+            for date in ((2026, 3, 29), (2026, 10, 25)):
+                self.assertEqual(day.mix_now(self.clock, datetime(*date, 11, 50)),
+                                 (0, 1, 5 / 15))
+
+    def test_only_scheduled_images_mix(self):
+        even = metadata.read_schedule(b'', 2)
+        self.assertEqual(day.mix_now(even, datetime(2026, 1, 1, 11, 55)), (0, 0, 0))
+        style = metadata.read_schedule(xmp('apr', {'l': 1, 'd': 0}), 2)
+        self.assertEqual(day.mix_now(style, dark=True), (0, 0, 0))
+
     def test_light_and_dark(self):
         schedule = metadata.read_schedule(xmp('apr', {'l': 1, 'd': 0}), 2)
         self.assertEqual(day.image_now(schedule), 1)
@@ -206,7 +246,7 @@ class Files(unittest.TestCase):
             self.assertEqual(image.size, (160, 90))
         self.assertEqual([w.id for w in library.wallpapers()], [wallpaper.id])
         self.assertEqual(library.find(wallpaper.id), wallpaper)
-        self.assertEqual(wallpaper.path_now(datetime(2026, 1, 1, 13)), wallpaper.image_path(1))
+        self.assertEqual(day.image_now(wallpaper.schedule, datetime(2026, 1, 1, 13)), 1)
         wallpaper.delete()
         self.assertEqual(library.wallpapers(), [])
         self.assertIsNone(library.find(wallpaper.id))
@@ -229,6 +269,35 @@ class Files(unittest.TestCase):
         with mock.patch('PIL.Image.Image.save', side_effect=OSError(28, 'full')):
             code, events = self.run_worker('preview', self.path, self.folder)
         self.assertEqual((code, events[-1]['code']), (1, 'disk-full'))
+
+    def flat(self, name, colour, size=(80, 45)):
+        from PIL import Image
+        path = os.path.join(self.folder, name)
+        Image.new('RGB', size, colour).save(path, quality=95)
+        return path
+
+    def test_blend(self):
+        from PIL import Image
+        first, second = self.flat('1.jpg', (200, 0, 100)), self.flat('2.jpg', (0, 200, 100))
+        target = os.path.join(self.folder, 'mix.jpg')
+        self.assertEqual(self.run_worker('blend', first, second, '0.25', target),
+                         (0, [{'event': 'done'}]))
+        with Image.open(target) as image:
+            for got, expected in zip(image.getpixel((40, 20)), (150, 50, 100)):
+                self.assertAlmostEqual(got, expected, delta=4)
+
+    def test_blend_failures_leave_nothing_behind(self):
+        first, second = self.flat('1.jpg', 'red'), self.flat('2.jpg', 'blue')
+        other = self.flat('3.jpg', 'blue', (40, 40))
+        target, before = os.path.join(self.folder, 'mix.jpg'), sorted(os.listdir(self.folder))
+        _code, events = self.run_worker('blend', first, other, '0.5', target)
+        self.assertEqual(events[-1]['code'], 'size')
+        _code, events = self.run_worker('blend', first, 'missing.jpg', '0.5', target)
+        self.assertEqual(events[-1]['code'], 'write')
+        with mock.patch('PIL.Image.Image.save', side_effect=OSError(28, 'full')):
+            _code, events = self.run_worker('blend', first, second, '0.5', target)
+        self.assertEqual(events[-1]['code'], 'disk-full')
+        self.assertEqual(sorted(os.listdir(self.folder)), before)
 
     def test_scale(self):
         self.assertEqual(convert.cover_scale((5428, 3840), [(2560, 1440)]), 2560 / 5428)

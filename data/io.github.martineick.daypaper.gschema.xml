@@ -11,6 +11,10 @@
       <default>''</default>
       <summary>The picture last given to the desktop</summary>
     </key>
+    <key name="blend" type="b">
+      <default>true</default>
+      <summary>Fade in the next image shortly before a change</summary>
+    </key>
     <key name="image-size" type="u">
       <range min="0" max="1"/>
       <default>0</default>
