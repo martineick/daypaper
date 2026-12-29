@@ -39,6 +39,7 @@ class Application(Adw.Application):
         self._settings = Gio.Settings.new(self.get_application_id())
         self.controller = wallpaper.Controller(
             self.get_application_id(), self._settings, self.portal)
+        self.controller.restore()
         if kde.is_kde():
             data = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self._style = kde.Style(self.portal, self.get_resource_base_path(),

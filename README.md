@@ -89,8 +89,8 @@ This should also work on ARM computers, though it hasn't been tested there:
 
 ### From source
 
-Daypaper needs GTK 4, libadwaita 1.8, PyGObject, Pillow and libheif with HEVC
-support. On Fedora, HEVC support is in `libheif-freeworld` from
+Daypaper needs GTK 4, libadwaita 1.8, PyGObject, Pillow and libheif 1.19 or newer
+with HEVC support. On Fedora, HEVC support is in `libheif-freeworld` from
 [RPM Fusion](https://rpmfusion.org/Configuration).
 
 Building also needs Meson, gettext, the GLib development tools,

@@ -10,7 +10,6 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import day, library, metadata, portal, preferences, previews, solar, wallpaper
 from .mix import Mix
-from .worker import Worker
 
 _RESOURCES = '/io/github/martineick/daypaper'
 _FIND_URL = 'https://www.dynamicwallpaper.club/'
@@ -263,9 +262,7 @@ class Window(Adw.ApplicationWindow):
     def _on_row_activated(self, row):
         item = row.item
         self._show_preview(item.name, item=item)
-        self._preview_worker = Worker(
-            ['preview-stored', item.folder, previews.folder(item.info_path)],
-            self._on_preview_event)
+        self._load_previews('preview-stored', item.folder, item.info_path)
 
     def _apply(self, item):
         application = self.get_application()
@@ -279,7 +276,9 @@ class Window(Adw.ApplicationWindow):
         self._controller.apply(item, on_applied)
 
     def _on_stop(self, _button):
-        self._controller.stop()
+        application = self.get_application()
+        application.hold()  # finish even if the window is closed
+        self._controller.stop(lambda _result: application.release())
         self._toast(_('The wallpaper will stay as it is now'))
 
     def _toast(self, title):
@@ -302,10 +301,21 @@ class Window(Adw.ApplicationWindow):
         self._show_library()
 
     def _on_delete_final(self, _toast, item):
-        if self._deleting.pop(item.id, None):
-            if self._controller.is_active(item):
-                self._controller.stop()
-            item.delete()
+        if not self._deleting.get(item.id):
+            return  # undone, or on its way
+        self._deleting[item.id] = None  # hidden from the list until it is gone
+        application = self.get_application()
+
+        def on_deleted(result):
+            application.release()
+            del self._deleting[item.id]
+            if result != portal.SUCCESS:
+                self._show_library()
+                self._toast(_('“{}” is still your wallpaper, so it wasn’t deleted')
+                            .format(GLib.markup_escape_text(item.name)))
+
+        application.hold()  # finish even if the window is closed
+        self._controller.delete(item, on_deleted)
 
     # Opening
 
@@ -349,8 +359,12 @@ class Window(Adw.ApplicationWindow):
         path = file.get_path()
         name = os.path.splitext(GLib.filename_display_basename(path))[0]
         self._show_preview(name, file=file)
-        self._preview_worker = Worker(
-            ['preview', path, previews.folder(path)], self._on_preview_event)
+        self._load_previews('preview', path, path)
+
+    def _load_previews(self, command, source, key):
+        self._preview_worker = previews.Loader(
+            [command, source, previews.folder(key)], Gdk.Texture.new_from_filename,
+            self._on_preview_event)
 
     def _show_preview(self, name, file=None, item=None):
         """Go to the preview, which fills up as the images arrive."""
@@ -391,7 +405,7 @@ class Window(Adw.ApplicationWindow):
         if event['event'] == 'info':
             self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
         elif event['event'] == 'image':
-            self._previews[event['index']] = Gdk.Texture.new_from_filename(event['path'])
+            self._previews[event['index']] = event['picture']
             self._update_summary()
             self._update_picture()
             self.preview_stack.set_visible_child_name('preview')
@@ -431,6 +445,7 @@ class Window(Adw.ApplicationWindow):
         self.notice.set_revealed(
             not self._item and schedule.kind in (metadata.EVEN, metadata.SINGLE))
         if schedule.is_dynamic:
+            solar.follow_zone()
             self._load_entries()
             self._twelve_hours = self._uses_twelve_hours()
             now = time.localtime()
@@ -560,7 +575,7 @@ class Window(Adw.ApplicationWindow):
                 schedule=self._schedule, displays=self._display_sizes(),
                 previews=self._previews)
         except (OSError, GLib.Error):
-            self._toast(_('Couldn’t save the wallpaper'))
+            self._toast(_error_text('write'))
             return
         self._watch_conversion()
         self._show_library()
@@ -603,5 +618,6 @@ class Window(Adw.ApplicationWindow):
                 self._conversion.disconnect(handler)
         self._close_preview()
         for item in list(self._deleting.values()):
-            self._on_delete_final(None, item)
+            if item:
+                self._on_delete_final(None, item)
         return Adw.ApplicationWindow.do_close_request(self)

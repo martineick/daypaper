@@ -50,18 +50,22 @@ class Portal:
         """
         token = f'daypaper{next(self._tokens)}'
         sender = self._bus.get_unique_name()[1:].replace('.', '_')
-        subscription = None
+        subscriptions = []
 
         def finish(result, values):
-            nonlocal subscription
-            if subscription is not None:
-                self._bus.signal_unsubscribe(subscription)
-                subscription = None
+            if subscriptions:
+                while subscriptions:
+                    self._bus.signal_unsubscribe(subscriptions.pop())
                 callback(result, values)
 
         def on_response(_bus, _sender, _path, _interface, _signal, parameters):
             code, values = parameters.unpack()
             finish(DENIED if code else SUCCESS, values)
+
+        def on_owner_changed(_bus, _sender, _path, _interface, _signal, parameters):
+            _name, before, _after = parameters.unpack()
+            if before:  # otherwise the portal has only just started
+                finish(UNAVAILABLE, {})
 
         def on_called(bus, result):
             try:
@@ -71,9 +75,14 @@ class Portal:
                 finish(DENIED if refused else UNAVAILABLE, {})
 
         # Listen before calling, so a quick answer isn't missed.
-        subscription = self._bus.signal_subscribe(
+        subscriptions.append(self._bus.signal_subscribe(
             _BUS, 'org.freedesktop.portal.Request', 'Response',
-            f'{_PATH}/request/{sender}/{token}', None, Gio.DBusSignalFlags.NONE, on_response)
+            f'{_PATH}/request/{sender}/{token}', None, Gio.DBusSignalFlags.NONE, on_response))
+        # A portal that stops takes its answer with it. There is no time limit, as
+        # the user may take any time to answer a question.
+        subscriptions.append(self._bus.signal_subscribe(
+            'org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+            '/org/freedesktop/DBus', _BUS, Gio.DBusSignalFlags.NONE, on_owner_changed))
         self._bus.call_with_unix_fd_list(
             _BUS, _PATH, interface, method, build({'handle_token': GLib.Variant('s', token)}),
             None, Gio.DBusCallFlags.NONE, -1, files, None, on_called)

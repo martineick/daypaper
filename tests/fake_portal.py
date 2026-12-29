@@ -1,8 +1,8 @@
 """A stand-in for the desktop's portals. Logs requests to standard output.
 
-    fake_portal.py allow|deny|no-autostart|missing [dark] [location=yes|no|silent] [kde=FILE.colors ...]
+    fake_portal.py allow|deny|silent|no-autostart|missing [dark] [location=yes|no|silent] [kde=FILE.colors ...]
 
-With kde, it shares a KDE colour scheme as KDE's portal does. SIGUSR1 moves on
+With silent, pictures are accepted without an answer. With kde, it shares a KDE colour scheme as KDE's portal does. SIGUSR1 moves on
 to the next scheme.
 """
 
@@ -105,6 +105,9 @@ def on_call(bus, sender, _path, _interface, method, parameters, invocation):
         allowed = options['autostart'] and MODE == 'allow'
         results = {'background': GLib.Variant('b', True), 'autostart': GLib.Variant('b', allowed)}
     handle = f'{PATH}/request/{sender[1:].replace(".", "_")}/{options["handle_token"]}'
+    if method == 'SetWallpaperFile' and MODE == 'silent':
+        invocation.return_value(GLib.Variant('(o)', (handle,)))
+        return
     # Answer first, to check that a quick answer isn't missed.
     bus.emit_signal(sender, handle, 'org.freedesktop.portal.Request', 'Response',
                     GLib.Variant('(ua{sv})', (2 if refused else 0, results)))

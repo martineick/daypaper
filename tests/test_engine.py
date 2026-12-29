@@ -1,6 +1,9 @@
+import base64
+import ctypes
 import io
 import json
 import os
+import plistlib
 import shutil
 import sys
 import tempfile
@@ -15,7 +18,9 @@ _DATA = tempfile.TemporaryDirectory()
 os.environ['XDG_DATA_HOME'] = _DATA.name
 sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
 
-from daypaper import convert, day, library, metadata, previews, solar  # noqa: E402
+from gi.repository import GLib  # noqa: E402
+
+from daypaper import convert, day, heif, library, metadata, previews, solar  # noqa: E402
 from daypaper.heif import HeifError, HeifFile  # noqa: E402
 
 from fixtures import make_heic, xmp  # noqa: E402
@@ -61,6 +66,25 @@ class Metadata(unittest.TestCase):
         for broken in (b'apple_desktop:h24="!!!!"', xmp('h24', {'ti': [{'t': 'x'}]}),
                        xmp('h24', {}), xmp('apr', {'l': 0, 'd': 9})):
             self.assertEqual(metadata.read_schedule(broken, 3).kind, metadata.EVEN)
+
+    def test_malformed_plists(self):
+        for plist in (b'<?xml version="1.0"?><plist><dict>', b'<?xml version="1.0"?><plist></x>',
+                      b'<?xml version="1.0"?><plist version="1.0"><date>x</date></plist>',
+                      b'<?xml version="1.0" encoding="none"?><plist/>'):
+            packet = b'apple_desktop:solar="' + base64.b64encode(plist) + b'"'
+            self.assertEqual(metadata.read_schedule(packet, 3).kind, metadata.EVEN)
+            # What can be read is still used.
+            self.assertEqual(metadata.read_schedule(packet + xmp('h24', CLOCK), 3).kind,
+                             metadata.CLOCK)
+
+    def test_angles_that_are_not_finite(self):
+        for key in ('a', 'z'):
+            for wrong in ('inf', '-inf', 'nan'):
+                data = plistlib.loads(plistlib.dumps(SOLAR))
+                data['si'][1][key] = float(wrong)
+                schedule = metadata.read_schedule(xmp('solar', data), 4)
+                self.assertEqual(schedule.kind, metadata.EVEN)
+                self.assertEqual(day.image_now(schedule, datetime(2026, 1, 1, 1)), 0)
 
     def test_round_trip(self):
         schedule = metadata.read_schedule(xmp('solar', SOLAR), 4)
@@ -249,6 +273,70 @@ class Day(unittest.TestCase):
         self.assertEqual(day.image_now(metadata.Schedule(metadata.SINGLE), dark=True), 0)
 
 
+class FakeWorker:
+    """Makes missing previews at once, as many times as it is told to run."""
+    runs = []
+
+    def __init__(self, arguments, callback):
+        self.folder, self.callback = arguments[-1], callback
+        FakeWorker.runs.append(self)
+
+    def run(self, content='good'):
+        self.callback({'event': 'info', 'schedule': {}})
+        for index in range(2):
+            path = os.path.join(self.folder, f'{index}.jpg')
+            if not os.path.exists(path):
+                with open(path, 'w') as file:
+                    file.write(content)
+            self.callback({'event': 'image', 'index': index, 'path': path})
+        self.callback({'event': 'done'})
+
+
+class Loading(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder, self.events = folder.name, []
+        FakeWorker.runs = []
+        patch = mock.patch.object(previews, 'Worker', FakeWorker)
+        patch.start()
+        self.addCleanup(patch.stop)
+        previews.Loader(['preview', 'x', self.folder], self.load,
+                        lambda event: self.events.append((event['event'], event.get('picture'))))
+
+    def load(self, path):
+        with open(path) as file:
+            text = file.read()
+        if text != 'good':
+            raise GLib.Error('damaged')
+        return os.path.basename(path)
+
+    def damage(self, index):
+        with open(os.path.join(self.folder, f'{index}.jpg'), 'w') as file:
+            file.write('bad')
+
+    def test_makes_a_damaged_preview_again(self):
+        self.damage(0)
+        FakeWorker.runs[0].run()
+        self.assertEqual(self.events, [('info', None), ('image', '1.jpg')])
+        FakeWorker.runs[1].run()
+        self.assertEqual(self.events[2:], [('image', '0.jpg'), ('done', None)])
+        self.assertEqual(len(FakeWorker.runs), 2)
+
+    def test_gives_up_after_the_second_time(self):
+        self.damage(0)
+        for run in range(2):
+            FakeWorker.runs[run].run('bad')
+        self.assertEqual(self.events, [('info', None), ('error', None)])
+        self.assertEqual(len(FakeWorker.runs), 2)
+
+    def test_nothing_damaged(self):
+        FakeWorker.runs[0].run()
+        self.assertEqual(self.events, [('info', None), ('image', '0.jpg'), ('image', '1.jpg'),
+                                       ('done', None)])
+        self.assertEqual(len(FakeWorker.runs), 1)
+
+
 class Files(unittest.TestCase):
     colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)]
 
@@ -306,6 +394,15 @@ class Files(unittest.TestCase):
         self.assertEqual(library.wallpapers(), [])
         self.assertIsNone(library.find(wallpaper.id))
         self.assertIsNone(library.find(''))
+
+    def test_interrupted_while_storing(self):
+        for step in ('daypaper.library.write', 'os.rename', 'os.chmod'):
+            folder = library.partial_folder()
+            with mock.patch(step, side_effect=KeyboardInterrupt), \
+                    self.assertRaises(KeyboardInterrupt):
+                library.add(folder, 'Test', ['x', 1], Day.clock, {'0': '01.jpg'})
+            library.clean_up()
+            self.assertEqual(os.listdir(library._root()), [], step)
 
     def test_loads_files_from_version_1_0(self):
         folder = os.path.join(library._root(), 'old')
@@ -407,19 +504,71 @@ class Files(unittest.TestCase):
             code, events = self.run_worker('convert', self.path, self.folder, 'original')
         self.assertEqual((code, events[-1]['code']), (1, 'damaged'))
 
-    def test_lifts_limits_whatever_the_error_code(self):
+    def needs_limits(self):
+        if not hasattr(heif._load(), 'heif_context_get_security_limits'):
+            self.skipTest('libheif is older than 1.19')
+
+    def test_raises_limits_but_keeps_some(self):
+        self.needs_limits()
+        self.make(self.colours)
+        real = heif._load()
+
+        class Strict:
+            """Allows two items by default, rather than 1000."""
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def heif_context_alloc(self):
+                context = real.heif_context_alloc()
+                get_limits = real.heif_context_get_security_limits
+                get_limits.restype = ctypes.POINTER(heif._Limits)
+                get_limits.argtypes = [ctypes.c_void_p]
+                get_limits(context).contents.max_items = 2
+                return context
+        with mock.patch.object(heif, '_load', Strict):
+            with HeifFile(self.path) as file:
+                self.assertEqual(len(file), 3)
+                self.assertAlmostEqual(file.decode(0).getpixel((9, 9))[0], 200, delta=6)
+            with mock.patch.dict(heif._RAISED, max_items=2), \
+                    self.assertRaises(HeifError) as caught:
+                HeifFile(self.path)
+        self.assertEqual(caught.exception.code, 'damaged')
+
+    def test_limits_with_an_old_libheif(self):
+        self.make(self.colours)
+        real = heif._load()
+
+        class Old:
+            def __getattr__(self, name):
+                if 'security_limits' in name:
+                    raise AttributeError(name)
+                return getattr(real, name)
+        opened = HeifFile._open
+
+        def limited(*args, **kwargs):
+            error = opened(*args, **kwargs)
+            error.code = 6
+            return error
+        with mock.patch.object(heif, '_load', Old), \
+                mock.patch.object(HeifFile, '_open', limited), \
+                self.assertRaises(HeifError) as caught:
+            HeifFile(self.path)
+        self.assertEqual(caught.exception.code, 'damaged')
+
+    def test_raises_limits_whatever_the_error_code(self):
+        self.needs_limits()
         self.make(self.colours)
         real, codes = HeifFile._open, []
 
-        def limited(heif, path, lift_limits=False):
-            error = real(heif, path, lift_limits)
-            if not lift_limits:
+        def limited(file, path, raise_limits=False):
+            error = real(file, path, raise_limits)
+            if not raise_limits:
                 error.code, error.subcode = codes[-1]
             return error
         for code in ((6, 0), (2, 1000)):
             codes.append(code)
-            with mock.patch.object(HeifFile, '_open', limited), HeifFile(self.path) as heif:
-                self.assertEqual(len(heif), 3)
+            with mock.patch.object(HeifFile, '_open', limited), HeifFile(self.path) as file:
+                self.assertEqual(len(file), 3)
 
     def test_two_or_four_images(self):
         for count in (2, 4):

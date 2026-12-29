@@ -19,11 +19,12 @@ def _root():
     return os.path.join(GLib.get_user_data_dir(), 'daypaper', 'wallpapers')
 
 
-def _write(path, text):
+def write(path, text):
     """Replace a file in one step, so nothing ever reads half of it."""
     descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.')
     try:
-        with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+        with os.fdopen(descriptor, 'w', encoding='utf-8',
+                       errors='surrogateescape') as file:
             file.write(text)
         os.chmod(temporary, 0o644)
         os.replace(temporary, path)
@@ -59,11 +60,6 @@ class Wallpaper:
     @property
     def info_path(self):
         return os.path.join(self.folder, 'info.json')
-
-    def save(self):
-        data = {'name': self.name, 'source': self.source,
-                'schedule': self.schedule.to_dict(), 'images': self.images}
-        _write(self.info_path, json.dumps(data, indent=2))
 
     def delete(self):
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -128,13 +124,11 @@ def add(folder, name, source, schedule, images):
     while os.path.exists(os.path.join(_root(), identifier)):
         number += 1
         identifier = f'{base}-{number}'
+    write(os.path.join(folder, 'info.json'), json.dumps(
+        {'name': name, 'source': source, 'schedule': schedule.to_dict(), 'images': images},
+        indent=2))
     os.chmod(folder, 0o755)
+    # Last, so that an interrupted conversion is never more than a partial folder.
     os.rename(folder, os.path.join(_root(), identifier))
-    wallpaper = Wallpaper(identifier, name, source, schedule,
-                          {int(index): file for index, file in images.items()})
-    try:
-        wallpaper.save()
-    except BaseException:
-        wallpaper.delete()
-        raise
-    return wallpaper
+    return Wallpaper(identifier, name, source, schedule,
+                     {int(index): file for index, file in images.items()})

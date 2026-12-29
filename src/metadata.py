@@ -1,7 +1,7 @@
 """Reads the schedule Apple stores in dynamic wallpapers."""
 
 import base64
-import binascii
+import math
 import plistlib
 import re
 from dataclasses import asdict, dataclass, field
@@ -58,7 +58,7 @@ def _plists(xmp):
         name = (match[1] or match[3]).decode()
         try:
             data = plistlib.loads(base64.b64decode(match[2] or match[4]))
-        except (binascii.Error, ValueError, plistlib.InvalidFileException, OverflowError):
+        except Exception:  # plistlib lets through whatever its parsers raise
             continue
         if isinstance(data, dict):
             yield name, data
@@ -76,6 +76,8 @@ def _parse_clock(data, count):
 def _parse_solar(data, count):
     entries = [[float(item['a']), float(item['z']), int(item['i'])]
                for item in data['si'] if 0 <= int(item['i']) < count]
+    if not all(math.isfinite(angle) for entry in entries for angle in entry[:2]):
+        raise ValueError('not an angle')
     return Schedule(SOLAR, entries)
 
 

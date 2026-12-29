@@ -7,9 +7,12 @@ zone gives a good enough position without asking for location access.
 import math
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 _ZONEINFO = '/usr/share/zoneinfo'
+# Flatpak keeps this up to date, unlike /etc/localtime in the sandbox.
+_HOST_ZONE = '/run/host/monitor/timezone'
 _STEP = 5  # minutes
 
 
@@ -62,8 +65,31 @@ def day_entries(entries, latitude, longitude, midnight):
     return result
 
 
+def _host_zone():
+    """Return the time zone outside the Flatpak sandbox, or None."""
+    try:
+        with open(_HOST_ZONE, encoding='utf-8') as file:
+            zone = file.read().strip()
+    except (OSError, ValueError):
+        return None
+    known = re.fullmatch(r'\w[\w+-]*(/\w[\w+-]*)*', zone, re.ASCII) and \
+        os.path.isfile(os.path.join(_ZONEINFO, zone))
+    return zone if known else None
+
+
+def follow_zone():
+    """Make local times follow the system's time zone, which may have changed."""
+    zone = _host_zone()
+    if zone:
+        os.environ['TZ'] = zone
+    time.tzset()
+
+
 def zone_name():
     """Return the system time zone, such as Europe/Oslo, or None."""
+    zone = _host_zone()
+    if zone:
+        return zone
     path = os.path.realpath('/etc/localtime')
     return path.split('/zoneinfo/', 1)[1] if '/zoneinfo/' in path else None
 

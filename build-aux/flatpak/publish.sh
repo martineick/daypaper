@@ -27,13 +27,19 @@ sign="--gpg-sign=$key --gpg-homedir=$gnupg"
 # Start from what is published, so that installed copies can move on from it.
 rm -rf "$site"
 remote=$(git -C "$source" remote get-url origin)
-if git -C "$source" ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+found=0
+git -C "$source" ls-remote --exit-code --heads origin gh-pages > /dev/null || found=$?
+if [ "$found" = 0 ]; then
   git clone -q --depth 1 --branch gh-pages "$remote" "$site"
   # Git doesn't keep empty folders, which the repository needs.
   mkdir -p "$site/repo/refs/heads" "$site/repo/refs/mirrors" "$site/repo/refs/remotes" \
     "$site/repo/tmp" "$site/repo/state" "$site/repo/extensions"
-else
+elif [ "$found" = 2 ]; then  # nothing is published yet
   mkdir -p "$site"
+else
+  # Starting empty would wipe what is published.
+  echo "Couldn't look up the published updates." >&2
+  exit 1
 fi
 
 flatpak-builder --user --force-clean --state-dir="$out/state" --repo="$site/repo" $sign \

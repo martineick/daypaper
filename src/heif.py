@@ -24,6 +24,28 @@ class HeifError(Exception):
         self.code = code
 
 
+class _Limits(C.Structure):
+    """The start of heif_security_limits, which later versions only add to."""
+    _fields_ = [('version', C.c_uint8),
+                ('max_image_size_pixels', C.c_uint64),
+                ('max_number_of_tiles', C.c_uint64),
+                ('max_bayer_pattern_pixels', C.c_uint32),
+                ('max_items', C.c_uint32),
+                ('max_color_profile_size', C.c_uint32),
+                ('max_memory_block_size', C.c_uint64),
+                ('max_components', C.c_uint32),
+                ('max_iloc_extents_per_item', C.c_uint32),
+                ('max_size_entity_group', C.c_uint32),
+                ('max_children_per_box', C.c_uint32)]
+
+
+# For files with more or larger images than libheif allows by default. Every tile
+# is an item, and 6K images have over a hundred each.
+_RAISED = {'max_items': 100_000, 'max_children_per_box': 100_000,
+           'max_size_entity_group': 100_000, 'max_iloc_extents_per_item': 1000,
+           'max_memory_block_size': 4 << 30}
+
+
 class _Error(C.Structure):
     _fields_ = [('code', C.c_int), ('subcode', C.c_int), ('message', C.c_char_p)]
 
@@ -83,10 +105,12 @@ class HeifFile:
         self._lib = _load()
         self._context = None
         error = self._open(path)
-        if error.code == _ERROR_MEMORY or error.subcode == _SUBERROR_LIMIT:
+        limited = error.code == _ERROR_MEMORY or error.subcode == _SUBERROR_LIMIT
+        # Added in libheif 1.19. With older versions, the error stands.
+        if limited and hasattr(self._lib, 'heif_context_get_security_limits'):
             # Large wallpapers can hold more tiles than the default limits
-            # allow. The user picked this file, so try again without them.
-            error = self._open(path, lift_limits=True)
+            # allow. The user picked this file, so try again with higher ones.
+            error = self._open(path, raise_limits=True)
         if error.code:
             message = _message(error)
             self.close()
@@ -101,18 +125,16 @@ class HeifFile:
             self.close()
             raise HeifError('damaged', 'The file has no images')
 
-    def _open(self, path, lift_limits=False):
+    def _open(self, path, raise_limits=False):
         self.close()
         self._context = self._lib.heif_context_alloc()
-        if lift_limits:
-            # Added in libheif 1.19, so looked up only when it is needed.
-            get_limits = self._lib.heif_get_disabled_security_limits
-            get_limits.restype = _P
-            get_limits.argtypes = []
-            set_limits = self._lib.heif_context_set_security_limits
-            set_limits.restype = _Error
-            set_limits.argtypes = [_P, _P]
-            set_limits(self._context, get_limits())
+        if raise_limits:
+            get_limits = self._lib.heif_context_get_security_limits
+            get_limits.restype = C.POINTER(_Limits)
+            get_limits.argtypes = [_P]
+            limits = get_limits(self._context).contents
+            for name, value in _RAISED.items():
+                setattr(limits, name, max(value, getattr(limits, name)))
         return self._lib.heif_context_read_from_file(
             self._context, str(path).encode('utf-8', 'surrogateescape'), None)
 

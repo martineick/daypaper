@@ -4,12 +4,11 @@ Runs in its own process, started over D-Bus by the window and at login by the
 desktop. It must not import GTK, to stay small.
 """
 
-import time
 from datetime import datetime
 
 from gi.repository import Gio, GLib
 
-from . import blend, library, portal
+from . import blend, library, portal, solar
 
 _INTERVAL = 60  # seconds
 
@@ -31,6 +30,7 @@ class Background(Gio.Application):
             self._portal = portal.Portal(self._app_id)
             self._portal.watch(portal.APPEARANCE, self.update)
             self._settings = Gio.Settings.new(self._app_id)
+            self._restore()
             for key in ('current', 'blend', 'location', 'location-source'):
                 self._settings.connect(f'changed::{key}', lambda *_args: self.update())
             # Checking the clock, rather than waiting for the next change, copes
@@ -38,12 +38,35 @@ class Background(Gio.Application):
             GLib.timeout_add_seconds(_INTERVAL, self._on_interval)
         self.update()
 
+    def _restore(self):
+        """Take up the wallpaper from before a conversion that was interrupted.
+
+        If the application runs, that is up to it, as it may be converting. This is
+        the only time this process writes settings (see blend.save_shown).
+        """
+        earlier = library.find(self._settings.get_string('earlier'))
+        if (earlier and earlier.schedule.changes and not self._settings.get_string('current')
+                and not self._is_application_running()):
+            self._settings.set_string('current', earlier.id)
+            self._settings.set_string('earlier', '')
+            Gio.Settings.sync()
+
+    def _is_application_running(self):
+        try:
+            running, = Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+                'org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                'NameHasOwner', GLib.Variant('(s)', (self._app_id,)), None,
+                Gio.DBusCallFlags.NONE, -1, None).unpack()
+            return running
+        except GLib.Error:
+            return True
+
     def _on_interval(self):
         self.update()
         return GLib.SOURCE_CONTINUE
 
     def _now(self):
-        time.tzset()
+        solar.follow_zone()
         return datetime.now()
 
     def update(self):
@@ -63,14 +86,13 @@ class Background(Gio.Application):
         if self._settings.get_string('current') != wallpaper.id:
             self.update()  # the choice changed while the picture was made
             return
-        if path == self._settings.get_string('shown'):
+        if path == blend.last_shown():
             return
 
         def on_set(result):
             self._busy = False
             # After a failure, try again at the next check.
-            if result == portal.SUCCESS:
-                self._settings.set_string('shown', path)
+            if result == portal.SUCCESS and blend.save_shown(path):
                 self.update()  # the choice may have changed meanwhile
 
         self._busy = True

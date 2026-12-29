@@ -7,9 +7,9 @@
       <default>''</default>
       <summary>The wallpaper in use, as its folder name</summary>
     </key>
-    <key name="shown" type="s">
+    <key name="earlier" type="s">
       <default>''</default>
-      <summary>The picture last given to the desktop</summary>
+      <summary>What was in use before the wallpaper that is being converted</summary>
     </key>
     <key name="blend" type="b">
       <default>true</default>

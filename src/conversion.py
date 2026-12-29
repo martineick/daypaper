@@ -34,13 +34,15 @@ class Conversion(GObject.Object):
         self.previews = previews  # pictures by image, to show the progress with
         self.done, self.total, self.index = 0, len(schedule.images), None
         self._controller = controller
-        self._path = path
+        # Read now, as the file may be moved or deleted meanwhile.
+        self._source = [os.path.basename(path), os.path.getsize(path)]
         self._attempt = None  # set once the first picture was given to the desktop
         self._begun = None    # the desktop's answer to it
         self._then = None     # what waits for that answer
         self._over = False
         self.stored = False   # in the library, though perhaps not in use yet
 
+        solar.follow_zone()
         self._folder = library.partial_folder()
         first = day.mix_now(schedule, datetime.now(), desktop.is_dark(),
                             solar.chosen_place(settings))[0]
@@ -94,9 +96,8 @@ class Conversion(GObject.Object):
 
     def _finish(self, event):
         try:
-            source = [os.path.basename(self._path), os.path.getsize(self._path)]
-            earlier = [w for w in library.wallpapers() if w.source == source]
-            item = library.add(self._folder, self.name, source,
+            earlier = [w for w in library.wallpapers() if w.source == self._source]
+            item = library.add(self._folder, self.name, self._source,
                                metadata.Schedule.from_dict(event['schedule']), event['images'])
         except OSError:
             self._fail('write')

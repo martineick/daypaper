@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -16,7 +17,7 @@ sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from daypaper import background, conversion, library, metadata, portal, wallpaper  # noqa: E402
+from daypaper import background, blend, conversion, library, metadata, portal, solar, wallpaper  # noqa: E402
 
 APP_ID = os.environ['DAYPAPER_APP_ID']
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_portal.py')
@@ -44,8 +45,9 @@ def settle():
 class Case(unittest.TestCase):
     def setUp(self):
         self.settings = Gio.Settings.new(APP_ID)
-        for key in ('current', 'shown', 'blend', 'location', 'location-source'):
+        for key in ('current', 'earlier', 'blend', 'location', 'location-source'):
             self.settings.reset(key)
+        blend.save_shown('')
 
     def desktop(self, *arguments):
         """Start a fake desktop whose requests end up in self.requests()."""
@@ -63,6 +65,14 @@ class Case(unittest.TestCase):
         while line := self.process.stdout.readline():
             self.log.append(json.loads(line))
         return [entry for entry in self.log if entry['method'] == method]
+
+    def kill_desktop(self):
+        self.process.kill()
+        self.process.wait()
+
+    def blends(self):
+        folder = blend._folder()
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
 
     def files(self):
         return [entry['file'] for entry in self.requests()]
@@ -136,6 +146,26 @@ class Applying(Case):
         self.assertEqual((results, self.files()), ([None], []))
         self.assertFalse(controller.is_active(item))
 
+    def test_stopped_before_the_desktop_answers(self):
+        self.desktop('allow')
+        item, results = self.add(CLOCK), []
+        controller = wallpaper.Controller(APP_ID, self.settings, portal.Portal(APP_ID))
+        with mock.patch.object(controller, '_start'):
+            controller.apply(item, results.append)
+            controller.stop()
+            self.assertTrue(wait(lambda: results))
+            self.assertEqual(results, [None])
+            # The same while the desktop asks about running in the background.
+            answers = []
+            with mock.patch.object(controller._portal, 'request_background',
+                                   lambda _command, _reason, callback: answers.append(callback)):
+                controller.apply(item, results.append)
+                self.assertTrue(wait(lambda: answers))
+                controller.stop()
+                answers[0](portal.SUCCESS)
+        self.assertEqual(results, [None, None])
+        self.assertFalse(controller.is_active(item))
+
     def test_missing_picture(self):
         self.desktop('allow')
         item = self.add(CLOCK)
@@ -154,6 +184,100 @@ class Applying(Case):
         self.desktop('allow')
         self.assertEqual(self.apply(self.add(SINGLE))[1], portal.SUCCESS)
         self.assertFalse(self.started or self.requests('RequestBackground'))
+
+
+class Deleting(Case):
+    def delete(self, item, mode='allow'):
+        self.desktop(mode)
+        results = []
+        self.controller = wallpaper.Controller(APP_ID, self.settings, portal.Portal(APP_ID))
+        self.controller.delete(item, results.append)
+        self.assertTrue(wait(lambda: results))
+        settle()
+        return results
+
+    def use(self, item):
+        self.settings.set_string('current', item.id)
+        blend.save_shown(item.image_path(0))
+        return item
+
+    def test_desktop_keeps_the_picture(self):
+        item = self.use(self.add(CLOCK))
+        self.assertEqual(self.delete(item), [portal.SUCCESS])
+        self.assertFalse(os.path.exists(item.folder))
+        file, = self.files()
+        with open(os.path.join(blend._folder(), file)) as picture:
+            self.assertEqual(picture.read(), '0.jpg')
+        self.assertEqual(os.path.basename(blend.last_shown()), file)
+        self.assertEqual([self.settings.get_string(key) for key in ('current', 'earlier')],
+                         ['', ''])
+        self.assertFalse(self.requests('RequestBackground')[-1]['autostart'])
+
+    def stop(self, mode='allow'):
+        self.desktop(mode)
+        results = []
+        self.controller = wallpaper.Controller(APP_ID, self.settings, portal.Portal(APP_ID))
+        self.controller.stop(results.append)
+        self.assertEqual(self.settings.get_string('current'), '')  # at once
+        self.assertTrue(wait(lambda: results))
+        settle()
+        return results
+
+    def test_stopped_and_then_deleted(self):
+        item = self.use(self.add(CLOCK))
+        self.assertEqual(self.stop(), [portal.SUCCESS])
+        file, = self.files()
+        self.controller.delete(item, lambda _result: None)
+        settle()
+        self.assertFalse(os.path.exists(item.folder))
+        self.assertEqual(self.files(), [file])  # not set again, as it may have changed
+        self.assertEqual(blend.last_shown(), os.path.join(blend._folder(), file))
+        with open(blend.last_shown()) as picture:
+            self.assertEqual(picture.read(), '0.jpg')
+
+    def test_stopped_without_a_copy(self):
+        item = self.use(self.add(CLOCK))
+        self.assertEqual(self.stop('deny'), [portal.DENIED])
+        self.assertEqual(blend.last_shown(), item.image_path(0))
+
+    def test_stopped_while_a_mix_shows(self):
+        self.use(self.add(CLOCK))
+        blend.save_shown(os.path.join(blend._folder(), 'mix.jpg'))
+        self.assertEqual(self.stop(), [portal.SUCCESS])
+        self.assertEqual(self.files(), [])
+
+    def test_unknown_picture(self):
+        item = self.use(self.add(SINGLE))
+        blend.save_shown('')
+        self.assertEqual(self.delete(item), [portal.SUCCESS])
+        self.assertTrue(self.files()[0].startswith('first-'))
+
+    def test_refused(self):
+        item = self.use(self.add(CLOCK))
+        self.assertEqual(self.delete(item, 'deny'), [portal.DENIED])
+        self.assertTrue(os.path.exists(item.image_path(0)))
+        self.assertTrue(self.controller.is_active(item))
+        self.assertEqual(blend.last_shown(), item.image_path(0))
+
+    def test_cannot_be_copied(self):
+        item = self.use(self.add(CLOCK))
+        with mock.patch.object(blend, 'keep', side_effect=OSError):
+            self.assertEqual(self.delete(item), [wallpaper.FAILED])
+        self.assertTrue(self.controller.is_active(item))
+
+    def test_nothing_to_keep(self):
+        item = self.use(self.add(CLOCK))
+        for index in (0, 1):
+            os.unlink(item.image_path(index))
+        self.assertEqual(self.delete(item), [portal.SUCCESS])
+        self.assertFalse(os.path.exists(item.folder) or self.controller.is_active(item))
+
+    def test_not_in_use(self):
+        used, item = self.use(self.add(CLOCK)), self.add(CLOCK)
+        self.assertEqual(self.delete(item), [portal.SUCCESS])
+        self.assertFalse(os.path.exists(item.folder))
+        self.assertEqual(self.files(), [])
+        self.assertTrue(self.controller.is_active(used))
 
 
 class Running(Case):
@@ -190,7 +314,7 @@ class Changing(Running):
     def test_leaves_the_picture_alone_at_login(self):
         self.desktop('allow')
         item = self.add(CLOCK)
-        self.settings.set_string('shown', item.image_path(0))
+        blend.save_shown(item.image_path(0))
         self.start(item)
         self.assertEqual(self.files(), [])
 
@@ -202,10 +326,79 @@ class Changing(Running):
     def test_tries_again_after_a_failure(self):
         self.desktop('deny')
         process = self.start(self.add(CLOCK))
-        self.assertEqual(self.settings.get_string('shown'), '')
+        self.assertEqual(blend.last_shown(), '')
         process.update()
         settle()
         self.assertEqual(self.files(), ['0.jpg', '0.jpg'])
+
+    def test_carries_on_after_a_lost_answer(self):
+        self.desktop('silent')
+        process = self.start(self.add(CLOCK))
+        self.assertEqual(self.files(), ['0.jpg'])
+        self.assertTrue(process._busy)  # there is no time limit
+        self.kill_desktop()
+        settle()
+        self.desktop('allow')
+        process.update()
+        settle()
+        self.assertEqual(self.files(), ['0.jpg'])
+        self.assertTrue(blend.last_shown().endswith('0.jpg'))
+
+    def test_writes_no_settings(self):
+        self.desktop('allow')
+        process = self.start(self.add(CLOCK))
+        with mock.patch.object(process._settings, 'set_string') as write:
+            process.now = EVENING
+            process.update()
+            settle()
+        self.assertTrue(blend.last_shown().endswith('1.jpg'))
+        write.assert_not_called()
+
+    def test_does_not_hurry_if_the_disk_is_full(self):
+        self.desktop('allow')
+        item = self.add(CLOCK)
+        with mock.patch.object(library, 'write', side_effect=OSError):
+            process = self.start(item)
+        self.assertEqual(self.files(), ['0.jpg'])
+        self.assertFalse(process._busy)
+
+    def test_new_time_zone_in_flatpak(self):
+        zone = os.path.join(_DATA.name, 'timezone')
+        self.addCleanup(time.tzset)
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.dict(os.environ).start()
+        mock.patch.object(solar, '_HOST_ZONE', zone).start()
+        process = background.Background(APP_ID)
+        for name, expected in (('Europe/Oslo\n', 1), ('Asia/Tokyo\n', 9), ('\n', 9),
+                               ('No/Such', 9), ('../../../etc/passwd', 9), ('Asia', 9)):
+            with open(zone, 'w') as file:
+                file.write(name)
+            hours = process._now().replace(month=1).astimezone().utcoffset().total_seconds() / 3600
+            self.assertEqual(hours, expected, name)
+            if name.strip() in ('Europe/Oslo', 'Asia/Tokyo'):
+                self.assertEqual(solar.zone_name(), name.strip())
+
+    def test_restores_what_a_conversion_replaced(self):
+        self.desktop('allow')
+        item = self.add(CLOCK)
+        self.settings.set_string('earlier', item.id)
+        self.start(None)
+        self.assertEqual([self.settings.get_string(key) for key in ('current', 'earlier')],
+                         [item.id, ''])
+        self.assertEqual(self.files(), ['0.jpg'])
+
+    def test_restores_nothing_while_the_application_runs(self):
+        self.desktop('allow')
+        owner = Gio.bus_own_name(Gio.BusType.SESSION, APP_ID, Gio.BusNameOwnerFlags.NONE,
+                                 None, None, None)
+        self.addCleanup(Gio.bus_unown_name, owner)
+        settle()
+        item = self.add(CLOCK)
+        self.settings.set_string('earlier', item.id)
+        self.start(None).quit.assert_called()
+        self.assertEqual([self.settings.get_string(key) for key in ('current', 'earlier')],
+                         ['', item.id])
+        self.assertEqual(self.files(), [])
 
     def test_quits_when_there_is_nothing_to_do(self):
         self.desktop('allow')
@@ -313,7 +506,7 @@ class FakeWorker:
                        'images': {'0': '01.jpg', '1': '02.jpg'}})
 
 
-class Converting(Case):
+class Conversions(Case):
     def setUp(self):
         super().setUp()
         self.path = os.path.join(_DATA.name, 'new.heic')
@@ -328,6 +521,7 @@ class Converting(Case):
         patch.start().now.return_value = MORNING
         self.addCleanup(patch.stop)
         self.addCleanup(lambda: [w.delete() for w in library.wallpapers()])
+        self.addCleanup(library.clean_up)
 
     def convert(self, mode='allow', earlier=True):
         self.desktop(mode)
@@ -339,7 +533,7 @@ class Converting(Case):
         self.earlier = self.add(CLOCK) if earlier else None
         if earlier:
             self.settings.set_string('current', self.earlier.id)
-            self.settings.set_string('shown', self.earlier.image_path(0))
+            blend.save_shown(self.earlier.image_path(0))
         self.events = []
         job = conversion.Conversion(self.controller, desktop, self.settings, self.path, 'New',
                                     CLOCK, 'original', {})
@@ -364,6 +558,8 @@ class Converting(Case):
     def partial(self):
         return [name for name in os.listdir(library._root()) if name.startswith('.')]
 
+
+class Converting(Conversions):
     def test_sets_the_first_picture_at_once(self):
         job = self.convert()
         self.begin(job)
@@ -469,15 +665,86 @@ class Converting(Case):
         self.assertNotEqual(self.settings.get_string('current'), first)
 
 
+class Recovering(Conversions):
+    def restart(self):
+        """Start the application again after a crash."""
+        self.controller = wallpaper.Controller(APP_ID, self.settings, portal.Portal(APP_ID))
+        with mock.patch.object(self.controller, '_start'):
+            self.controller.restore()
+            settle()
+
+    def test_crash_brings_back_the_earlier_one(self):
+        self.begin(self.convert())
+        self.assertEqual(self.current(), None)
+        self.restart()
+        self.assertEqual((self.current(), self.files()[-1]), ('Test', '0.jpg'))
+        self.assertEqual(self.settings.get_string('earlier'), '')
+
+    def test_crash_after_the_earlier_one_was_deleted(self):
+        self.begin(self.convert())
+        self.earlier.delete()
+        self.restart()
+        self.assertEqual((self.current(), len(self.files())), (None, 1))
+        self.assertEqual(self.settings.get_string('earlier'), '')
+
+    def test_nothing_to_bring_back(self):
+        job = self.convert()
+        self.begin(job)
+        self.finish(job)
+        self.assertEqual(self.settings.get_string('earlier'), '')
+        self.kill_desktop()
+        self.begin(self.convert())
+        self.controller.stop()
+        self.assertEqual(self.settings.get_string('earlier'), '')
+        self.restart()
+        self.assertEqual((self.current(), len(self.files())), (None, 1))
+
+    def test_file_moved_meanwhile(self):
+        job = self.convert()
+        self.begin(job)
+        os.unlink(self.path)
+        self.finish(job)
+        self.assertEqual(self.events[1:], [('ended', '', portal.SUCCESS)])
+        self.assertEqual(self.current(), 'New')
+
+    def test_file_missing_from_the_start(self):
+        os.unlink(self.path)
+        with self.assertRaises(OSError):
+            self.convert()
+        self.assertEqual(self.partial(), [])
+
+    def test_removes_old_copies(self):
+        for name in self.blends():
+            os.unlink(os.path.join(blend._folder(), name))
+        for _ in range(4):
+            job = self.convert()
+            self.begin(job)
+            self.assertIn(self.files()[-1], self.blends())
+            self.finish(job)
+            self.kill_desktop()
+        self.assertLessEqual(len(self.blends()), 3)
+
+    def test_never_removes_the_copy_in_use(self):
+        source = self.add(SINGLE).image_path(0)
+        for name in self.blends():
+            os.unlink(os.path.join(blend._folder(), name))
+        used = blend.keep(source)
+        for known in (used, ''):
+            blend.save_shown(known)
+            for _ in range(4):
+                self.assertTrue(os.path.exists(blend.keep(source)))
+            self.assertTrue(os.path.exists(used))
+        blend.save_shown(blend.keep(source))
+        blend.keep(source)
+        self.assertFalse(os.path.exists(used))
+        self.assertLessEqual(len(self.blends()), 3)
+
+
 class Mixing(Running):
     def minute(self, process, minute, hour=11):
         process.now = datetime(2026, 1, 1, hour, minute, 30)
         process.update()
         self.assertTrue(wait(lambda: not process._busy))
-
-    def blends(self):
-        folder = os.path.join(_DATA.name, 'daypaper', 'blends')
-        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
 
     def test_mixes_before_a_change(self):
         self.desktop('allow')
@@ -485,7 +752,7 @@ class Mixing(Running):
         process = self.start(item)
         for minute in range(44, 60):
             self.minute(process, minute)
-            shown = self.settings.get_string('shown')
+            shown = blend.last_shown()
             self.assertTrue(os.path.exists(shown))
             self.assertLessEqual(len(self.blends()), 3)
         self.minute(process, 0, 12)
@@ -519,7 +786,7 @@ class Mixing(Running):
         process.update()
         self.assertTrue(process._busy)
         self.settings.set_string('current', second.id)
-        self.assertTrue(wait(lambda: self.settings.get_string('shown') == second.image_path(0)))
+        self.assertTrue(wait(lambda: blend.last_shown() == second.image_path(0)))
         settle()
         self.assertEqual(self.files(), ['0.jpg', '0.jpg'])
 
