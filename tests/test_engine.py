@@ -346,6 +346,36 @@ class Files(unittest.TestCase):
         self.assertEqual(events[-1], {'event': 'done'})
         self.assertEqual({e['index'] for e in events if e['event'] == 'image'}, {0, 1, 2})
 
+    def test_preview_of_a_stored_wallpaper(self):
+        self.make(self.colours, xmp('h24', CLOCK))
+        stored, folder = (os.path.join(self.folder, name) for name in ('stored', 'previews'))
+        os.mkdir(stored)
+        os.mkdir(folder)
+        _code, events = self.run_worker('convert', self.path, stored, 'original')
+        with open(os.path.join(stored, 'info.json'), 'w') as file:
+            json.dump({'schedule': events[-1]['schedule'], 'images': events[-1]['images']}, file)
+        with mock.patch.object(convert, '_PREVIEW_WIDTH', 40):
+            code, first = self.run_worker('preview-stored', stored, folder)
+        self.assertEqual(code, 0)
+        self.assertEqual(first[0]['schedule'], events[-1]['schedule'])
+        shown = {e['index']: e['path'] for e in first if e['event'] == 'image'}
+        self.assertEqual(set(shown), {0, 1, 2})
+        from PIL import Image
+        for index, colour in enumerate(self.colours):
+            with Image.open(shown[index]) as image:
+                self.assertEqual(image.width, 40)
+                for got, wanted in zip(image.getpixel((20, 10)), colour):
+                    self.assertAlmostEqual(got, wanted, delta=8)
+        # Kept for the next time, and a missing image is reported.
+        os.unlink(os.path.join(stored, '02.jpg'))
+        self.assertEqual(self.run_worker('preview-stored', stored, folder), (0, first))
+        os.unlink(shown[1])
+        code, events = self.run_worker('preview-stored', stored, folder)
+        self.assertEqual((code, events[-1]['code']), (1, 'damaged'))
+        os.unlink(os.path.join(stored, 'info.json'))
+        code, events = self.run_worker('preview-stored', stored, folder)
+        self.assertEqual((code, events[-1]['code']), (1, 'damaged'))
+
     def test_preview_folders(self):
         with mock.patch.object(previews, '_root', return_value=os.path.join(self.folder, 'c')):
             def add(name, text='x'):

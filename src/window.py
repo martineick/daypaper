@@ -157,12 +157,14 @@ class Window(Adw.ApplicationWindow):
     time_scale = Gtk.Template.Child()
     style_toggle = Gtk.Template.Child()
     summary_label = Gtk.Template.Child()
+    options_group = Gtk.Template.Child()
     size_row = Gtk.Template.Child()
     set_button = Gtk.Template.Child()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._file = None
+        self._file = None  # what the preview shows, or
+        self._item = None  # a wallpaper from the list
         self._schedule = None
         self._entries = []
         self._twelve_hours = False
@@ -255,19 +257,22 @@ class Window(Adw.ApplicationWindow):
         for row in self.library_list:
             if row is not self._converting_row:
                 row.set_active(self._controller.is_active(row.item))
+        self._update_set_button()
 
     def _on_row_activated(self, row):
-        self._apply(row.item)
+        item = row.item
+        self._show_preview(item.name, item=item)
+        self._preview_worker = Worker(
+            ['preview-stored', item.folder, previews.folder(item.info_path)],
+            self._on_preview_event)
 
-    def _apply(self, item, on_success=None):
+    def _apply(self, item):
         application = self.get_application()
 
         def on_applied(result):
             application.release()
             if result:
                 self._toast(_result_text(result))
-            if on_success and result in (portal.SUCCESS, wallpaper.NOT_KEPT):
-                on_success()
 
         application.hold()  # finish even if the window is closed
         self._controller.apply(item, on_applied)
@@ -340,22 +345,35 @@ class Window(Adw.ApplicationWindow):
         if not file.get_path():
             self._toast(_('Only files on this computer can be opened'))
             return
+        path = file.get_path()
+        name = os.path.splitext(GLib.filename_display_basename(path))[0]
+        self._show_preview(name, file=file)
+        self._preview_worker = Worker(
+            ['preview', path, previews.folder(path)], self._on_preview_event)
+
+    def _show_preview(self, name, file=None, item=None):
+        """Go to the preview, which fills up as the images arrive."""
         self._close_preview()
-        self._file = file
-        name = GLib.filename_display_basename(file.get_path())
-        self.preview_page.set_title(os.path.splitext(name)[0])
+        self._file, self._item = file, item
+        self.preview_page.set_title(name)
+        self.options_group.set_visible(not item)  # its images have a size already
+        self._update_set_button()
         self.preview_stack.set_visible_child_name('loading')
         self.notice.set_revealed(False)
         self.set_button.set_visible(False)
         if self.navigation.get_visible_page() is not self.preview_page:
             self.navigation.push(self.preview_page)
 
-        self._load_previews()
-
-    def _load_previews(self):
-        path = self._file.get_path()
-        self._preview_worker = Worker(
-            ['preview', path, previews.folder(path)], self._on_preview_event)
+    def _update_set_button(self):
+        """The wallpaper in use can be set again, if something else changed the desktop."""
+        current = bool(self._item) and self._controller.is_active(self._item)
+        self.set_button.set_label(_('_Set Again') if current else _('_Set as Wallpaper'))
+        if current:
+            self.set_button.remove_css_class('suggested-action')
+        else:
+            self.set_button.add_css_class('suggested-action')
+        if self._schedule:
+            self._update_summary()
 
     def _close_preview(self):
         self._player.pause()
@@ -370,8 +388,7 @@ class Window(Adw.ApplicationWindow):
 
     def _on_preview_event(self, event):
         if event['event'] == 'info':
-            if not self._schedule:  # or it only carries on
-                self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
+            self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
         elif event['event'] == 'image':
             self._previews[event['index']] = Gdk.Texture.new_from_filename(event['path'])
             self._update_summary()
@@ -387,6 +404,8 @@ class Window(Adw.ApplicationWindow):
     def _update_summary(self):
         text, done, total = (_summary(self._schedule), len(self._previews),
                              len(self._schedule.images))
+        if self._item and self._controller.is_active(self._item):
+            text += ' · ' + _('Current wallpaper')
         if self._preview_worker and done < total:
             text += ' · ' + _('Loading {done} of {total}').format(done=done + 1, total=total)
         self.summary_label.set_label(text)
@@ -408,7 +427,8 @@ class Window(Adw.ApplicationWindow):
             metadata.SINGLE: _('This is an ordinary picture, so it won’t change '
                                'during the day'),
         }.get(schedule.kind, ''))
-        self.notice.set_revealed(schedule.kind in (metadata.EVEN, metadata.SINGLE))
+        self.notice.set_revealed(
+            not self._item and schedule.kind in (metadata.EVEN, metadata.SINGLE))
         if schedule.is_dynamic:
             self._load_entries()
             self._twelve_hours = self._uses_twelve_hours()
@@ -521,6 +541,10 @@ class Window(Adw.ApplicationWindow):
 
     @Gtk.Template.Callback()
     def on_set_clicked(self, _button):
+        if self._item:
+            self._apply(self._item)
+            self.navigation.pop()
+            return
         application = self.get_application()
         if application.conversion:
             self._toast(_('Wait for “{}” to finish first').format(application.conversion.name))

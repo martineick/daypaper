@@ -28,7 +28,7 @@ that changes through the day.
 - Fade gently from one image to the next, over the last 15 minutes before a change.
 - Follow the clock, the sun, or light and dark style, just as the wallpaper was
   made to.
-- Keep converted wallpapers and switch between them.
+- Keep converted wallpapers, open them to see their day, and switch between them.
 - Fits in on your desktop: an Adwaita look on GNOME, and your own colours, font and
   Breeze style on KDE Plasma.
 

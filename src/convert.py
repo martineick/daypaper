@@ -4,6 +4,7 @@ Decoding needs a lot of memory and handles files from the internet, so it is
 kept out of the interface's process. Progress is reported as JSON lines.
 
     python3 -m daypaper.convert preview FILE FOLDER
+    python3 -m daypaper.convert preview-stored WALLPAPER-FOLDER FOLDER
     python3 -m daypaper.convert convert FILE FOLDER WIDTHxHEIGHT[,...]|original [IMAGE]
     python3 -m daypaper.convert blend FIRST SECOND FRACTION TARGET
 """
@@ -124,17 +125,14 @@ def _read_info(source, folder):
     return schedule, size
 
 
-def preview(source, folder):
-    """Make small images, except those that `folder` has already."""
-    schedule, size = _read_info(source, folder)
-    _report('info', schedule=schedule.to_dict(), size=size)
+def _preview_path(folder, index):
+    return os.path.join(folder, f'{index}.jpg')
 
+
+def _report_previews(schedule, folder, make):
+    """Report the images in `folder`, after `make` has made those that are missing."""
     def path(index):
-        return os.path.join(folder, f'{index}.jpg')
-
-    def work(heif, index):
-        image = heif.decode(index, lambda image: _shrink(image, _PREVIEW_WIDTH / image.width, 2.0))
-        _save(image, path(index), quality=85)
+        return _preview_path(folder, index)
 
     missing = []
     for index in _preview_order(schedule):
@@ -143,9 +141,48 @@ def preview(source, folder):
         else:
             missing.append(index)
     if missing:
-        for index, _result in _decode_all(source, missing, work):
+        for index, _result in make(missing):
             _report('image', index=index, path=path(index))
     _report('done')
+
+
+def preview(source, folder):
+    """Make small images, except those that `folder` has already."""
+    schedule, size = _read_info(source, folder)
+    _report('info', schedule=schedule.to_dict(), size=size)
+
+    def work(heif, index):
+        image = heif.decode(index, lambda image: _shrink(image, _PREVIEW_WIDTH / image.width, 2.0))
+        _save(image, _preview_path(folder, index), quality=85)
+
+    _report_previews(schedule, folder, lambda missing: _decode_all(source, missing, work))
+
+
+def preview_stored(wallpaper, folder):
+    """The same for a wallpaper that was converted earlier."""
+    try:
+        with open(os.path.join(wallpaper, 'info.json'), encoding='utf-8') as file:
+            info = json.load(file)
+        schedule = metadata.Schedule.from_dict(info['schedule'])
+        names = {index: info['images'][str(index)] for index in schedule.images}
+    except (OSError, ValueError, KeyError) as error:
+        raise HeifError('damaged', str(error)) from error
+    _report('info', schedule=schedule.to_dict())
+
+    def make(missing):
+        for index in missing:
+            try:
+                with Image.open(os.path.join(wallpaper, names[index])) as image:
+                    width = min(image.width, _PREVIEW_WIDTH)
+                    # Lets the JPEG decoder do most of the shrinking.
+                    image.draft('RGB', (width, round(image.height * width / image.width)))
+                    small = _shrink(image.convert('RGB'), width / image.width, 2.0)
+            except OSError as error:
+                raise HeifError('damaged', str(error)) from error
+            _save(small, _preview_path(folder, index), quality=85)
+            yield index, None
+
+    _report_previews(schedule, folder, make)
 
 
 def convert(source, folder, displays, first=None):
@@ -199,6 +236,8 @@ def main(arguments):
     try:
         if arguments[0] == 'preview':
             preview(arguments[1], arguments[2])
+        elif arguments[0] == 'preview-stored':
+            preview_stored(arguments[1], arguments[2])
         elif arguments[0] == 'blend':
             blend(arguments[1], arguments[2], float(arguments[3]), arguments[4])
         else:

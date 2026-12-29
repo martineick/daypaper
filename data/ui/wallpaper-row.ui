@@ -4,7 +4,7 @@
   <template class="DaypaperWallpaperRow" parent="AdwActionRow">
     <property name="activatable">True</property>
     <property name="title-lines">1</property>
-    <property name="tooltip-text" translatable="yes">Set as Wallpaper</property>
+    <property name="tooltip-text" translatable="yes">Preview</property>
     <child type="prefix">
       <object class="AdwClamp" id="thumbnail_width">
         <property name="maximum-size">160</property>

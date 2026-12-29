@@ -1,4 +1,4 @@
-project('daypaper', version: '1.4.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.6')
+project('daypaper', version: '1.4.1', license: 'GPL-3.0-or-later', meson_version: '>= 1.6')
 
 app_id = 'io.github.martineick.daypaper'
 prefix = get_option('prefix')

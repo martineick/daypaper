@@ -56,10 +56,14 @@ class Wallpaper:
         with os.scandir(self.folder) as files:
             return sum(file.stat().st_size for file in files)
 
+    @property
+    def info_path(self):
+        return os.path.join(self.folder, 'info.json')
+
     def save(self):
         data = {'name': self.name, 'source': self.source,
                 'schedule': self.schedule.to_dict(), 'images': self.images}
-        _write(os.path.join(self.folder, 'info.json'), json.dumps(data, indent=2))
+        _write(self.info_path, json.dumps(data, indent=2))
 
     def delete(self):
         shutil.rmtree(self.folder, ignore_errors=True)
