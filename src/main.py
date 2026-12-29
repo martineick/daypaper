@@ -65,6 +65,6 @@ class Application(Adw.Application):
             application_icon=self.get_application_id(),
             version=self._version,
             developer_name='Martin Eick',
-            license_type=Gtk.License.MIT_X11,
+            license_type=Gtk.License.GPL_3_0,
             comments=_('Use dynamic wallpapers from macOS on your desktop'))
         dialog.present(self.get_active_window())

@@ -1,4 +1,4 @@
-project('daypaper', version: '1.0', license: 'MIT', meson_version: '>= 1.0')
+project('daypaper', version: '1.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.0')
 
 app_id = 'io.github.daypaper.Daypaper'
 prefix = get_option('prefix')
