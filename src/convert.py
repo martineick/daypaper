@@ -15,6 +15,8 @@ import os
 import signal
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
@@ -23,6 +25,7 @@ from .heif import HeifError, HeifFile
 
 _PREVIEW_WIDTH = 1280
 _THUMBNAIL_WIDTH = 320
+_AT_ONCE = 2
 _PR_SET_PDEATHSIG = 1
 
 
@@ -30,11 +33,11 @@ def _report(event, **values):
     print(json.dumps({'event': event, **values}), flush=True)
 
 
-def _shrink(image, scale):
+def _shrink(image, scale, gap=3.0):
     if scale >= 1:
         return image
     size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-    return image.resize(size, Image.Resampling.LANCZOS, reducing_gap=3.0)
+    return image.resize(size, Image.Resampling.LANCZOS, reducing_gap=gap)
 
 
 def cover_scale(size, displays):
@@ -64,32 +67,102 @@ def _preview_order(schedule):
     return order
 
 
-def preview(source, folder):
+def _decode_all(source, indexes, work):
+    """Yield (index, result of `work`) for images, in order.
+
+    `work` receives an open file and the index. The first image is decoded alone,
+    to have it as soon as possible, and the rest two at a time. More would take a
+    lot of memory for little gain, as decoding one image already uses several cores.
+    """
+    local, files = threading.local(), []
+
+    def run(index):
+        if not hasattr(local, 'heif'):  # an open file can't be shared by threads
+            local.heif = HeifFile(source)
+            files.append(local.heif)
+        return index, work(local.heif, index)
+
+    try:
+        with ThreadPoolExecutor(_AT_ONCE) as pool:
+            yield pool.submit(run, indexes[0]).result()
+            waiting = [pool.submit(run, index) for index in indexes[1:]]
+            try:
+                for future in waiting:
+                    yield future.result()
+            finally:
+                for future in waiting:
+                    future.cancel()
+    finally:
+        for file in files:
+            file.close()
+
+
+def _save(image, path, **options):
+    """Save in one step, as this process can be stopped at any time."""
+    folder, name = os.path.split(path)
+    temporary = os.path.join(folder, f'.{name}')
+    image.save(temporary, 'JPEG', **options)
+    os.replace(temporary, path)
+
+
+def _read_info(source, folder):
+    """Return the schedule and size, from an earlier preview if there is one."""
+    path = os.path.join(folder, 'info.json')
+    try:
+        with open(path, encoding='utf-8') as file:
+            info = json.load(file)
+        return metadata.Schedule.from_dict(info['schedule']), info['size']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     with HeifFile(source) as heif:
-        schedule = metadata.read_schedule(heif.xmp(), len(heif))
-        _report('info', schedule=schedule.to_dict(), size=heif.size())
-        for index in _preview_order(schedule):
-            image = heif.decode(index)
-            path = os.path.join(folder, f'{index}.jpg')
-            _shrink(image, _PREVIEW_WIDTH / image.width).save(path, quality=85)
-            _report('image', index=index, path=path)
+        schedule, size = metadata.read_schedule(heif.xmp(), len(heif)), heif.size()
+    temporary = os.path.join(folder, '.info.json')
+    with open(temporary, 'w', encoding='utf-8') as file:
+        json.dump({'schedule': schedule.to_dict(), 'size': size}, file)
+    os.replace(temporary, path)
+    return schedule, size
+
+
+def preview(source, folder):
+    """Make small images, except those that `folder` has already."""
+    schedule, size = _read_info(source, folder)
+    _report('info', schedule=schedule.to_dict(), size=size)
+
+    def path(index):
+        return os.path.join(folder, f'{index}.jpg')
+
+    def work(heif, index):
+        image = heif.decode(index, lambda image: _shrink(image, _PREVIEW_WIDTH / image.width, 2.0))
+        _save(image, path(index), quality=85)
+
+    missing = []
+    for index in _preview_order(schedule):
+        if os.path.exists(path(index)):
+            _report('image', index=index, path=path(index))
+        else:
+            missing.append(index)
+    if missing:
+        for index, _result in _decode_all(source, missing, work):
+            _report('image', index=index, path=path(index))
     _report('done')
 
 
 def convert(source, folder, displays):
     with HeifFile(source) as heif:
         schedule = metadata.read_schedule(heif.xmp(), len(heif))
-        images = schedule.images
-        names = {}
-        for position, index in enumerate(images):
-            image = heif.decode(index)
-            image = _shrink(image, cover_scale(image.size, displays))
-            names[index] = f'{index + 1:02}.jpg'
-            image.save(os.path.join(folder, names[index]), quality=95, subsampling=0)
-            if position == len(images) // 2:
-                _shrink(image, _THUMBNAIL_WIDTH / image.width).save(
-                    os.path.join(folder, 'thumbnail.jpg'), quality=85)
-            _report('progress', done=position + 1, total=len(images))
+    images = schedule.images
+    names = {index: f'{index + 1:02}.jpg' for index in images}
+
+    def work(heif, index):
+        image = heif.decode(
+            index, lambda image: _shrink(image, cover_scale(image.size, displays)))
+        image.save(os.path.join(folder, names[index]), quality=95, subsampling=0)
+        if index == images[len(images) // 2]:
+            _shrink(image, _THUMBNAIL_WIDTH / image.width).save(
+                os.path.join(folder, 'thumbnail.jpg'), quality=85)
+
+    for done, _result in enumerate(_decode_all(source, images, work), 1):
+        _report('progress', done=done, total=len(images))
     _report('done', schedule=schedule.to_dict(), images=names)
 
 

@@ -15,7 +15,7 @@ _DATA = tempfile.TemporaryDirectory()
 os.environ['XDG_DATA_HOME'] = _DATA.name
 sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
 
-from daypaper import convert, day, library, metadata, solar  # noqa: E402
+from daypaper import convert, day, library, metadata, previews, solar  # noqa: E402
 from daypaper.heif import HeifError, HeifFile  # noqa: E402
 
 from fixtures import make_heic, xmp  # noqa: E402
@@ -292,6 +292,72 @@ class Files(unittest.TestCase):
         with mock.patch('PIL.Image.Image.save', side_effect=OSError(28, 'full')):
             code, events = self.run_worker('preview', self.path, self.folder)
         self.assertEqual((code, events[-1]['code']), (1, 'disk-full'))
+
+    def test_preview_is_kept(self):
+        self.make(self.colours, xmp('h24', CLOCK))
+        folder = os.path.join(self.folder, 'previews')
+        os.mkdir(folder)
+        code, first = self.run_worker('preview', self.path, folder)
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(e['index'] for e in first if e['event'] == 'image'), [0, 1, 2])
+        self.assertEqual(sorted(os.listdir(folder)), ['0.jpg', '1.jpg', '2.jpg', 'info.json'])
+        with mock.patch.object(HeifFile, 'decode', side_effect=AssertionError):
+            self.assertEqual(self.run_worker('preview', self.path, folder), (0, first))
+        # Carries on where it was stopped, and recovers from a broken file.
+        os.unlink(os.path.join(folder, '1.jpg'))
+        with open(os.path.join(folder, 'info.json'), 'w') as file:
+            file.write('{')
+        with mock.patch.object(HeifFile, 'decode', autospec=True,
+                               side_effect=HeifFile.decode) as decode:
+            _code, events = self.run_worker('preview', self.path, folder)
+        self.assertEqual([call.args[1] for call in decode.call_args_list], [1])
+        self.assertEqual(events[-1], {'event': 'done'})
+        self.assertEqual({e['index'] for e in events if e['event'] == 'image'}, {0, 1, 2})
+
+    def test_preview_folders(self):
+        with mock.patch.object(previews, '_root', return_value=os.path.join(self.folder, 'c')):
+            def add(name, text='x'):
+                path = os.path.join(self.folder, name)
+                with open(path, 'w') as file:
+                    file.write(text)
+                return path
+            first = previews.folder(add('a'))
+            self.assertEqual(previews.folder(os.path.join(self.folder, 'a')), first)
+            self.assertNotEqual(previews.folder(add('a', 'changed')), first)
+            for number in range(10):
+                newest = previews.folder(add(f'n{number}'))
+            self.assertEqual(len(os.listdir(os.path.join(self.folder, 'c'))), 8)
+            self.assertTrue(os.path.isdir(newest) and not os.path.exists(first))
+
+    def test_a_damaged_image_stops_the_conversion(self):
+        self.make(self.colours, xmp('h24', CLOCK))
+        with mock.patch.object(HeifFile, 'decode', side_effect=HeifError('damaged')):
+            code, events = self.run_worker('convert', self.path, self.folder, 'original')
+        self.assertEqual((code, events[-1]['code']), (1, 'damaged'))
+
+    def test_lifts_limits_whatever_the_error_code(self):
+        self.make(self.colours)
+        real, codes = HeifFile._open, []
+
+        def limited(heif, path, lift_limits=False):
+            error = real(heif, path, lift_limits)
+            if not lift_limits:
+                error.code, error.subcode = codes[-1]
+            return error
+        for code in ((6, 0), (2, 1000)):
+            codes.append(code)
+            with mock.patch.object(HeifFile, '_open', limited), HeifFile(self.path) as heif:
+                self.assertEqual(len(heif), 3)
+
+    def test_two_or_four_images(self):
+        for count in (2, 4):
+            self.make([(60 * n, 90, 90) for n in range(count)])
+            _code, events = self.run_worker('preview', self.path, tempfile.mkdtemp(dir=self.folder))
+            schedule = metadata.Schedule.from_dict(events[0]['schedule'])
+            self.assertEqual(schedule.kind, metadata.EVEN)
+            self.assertEqual([day.image_now(schedule, datetime(2026, 1, 1, hour))
+                              for hour in (1, 11, 13, 23)],
+                             [0, 0, 1, 1] if count == 2 else [0, 1, 2, 3])
 
     def flat(self, name, colour, size=(80, 45)):
         from PIL import Image

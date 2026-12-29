@@ -13,6 +13,7 @@ _COMPRESSION_HEVC = 1
 _ERROR_UNSUPPORTED_FILETYPE = 3
 _ERROR_UNSUPPORTED_FEATURE = 4
 _ERROR_MEMORY = 6
+_SUBERROR_LIMIT = 1000  # a security limit, which may come with any code
 
 
 class HeifError(Exception):
@@ -82,7 +83,7 @@ class HeifFile:
         self._lib = _load()
         self._context = None
         error = self._open(path)
-        if error.code == _ERROR_MEMORY:
+        if error.code == _ERROR_MEMORY or error.subcode == _SUBERROR_LIMIT:
             # Large wallpapers can hold more tiles than the default limits
             # allow. The user picked this file, so try again without them.
             error = self._open(path, lift_limits=True)
@@ -166,8 +167,11 @@ class HeifFile:
                 self._lib.heif_image_handle_release(handle)
         return b'\n'.join(packets)
 
-    def decode(self, index):
-        """Decode one image as an sRGB Pillow image."""
+    def decode(self, index, shrink=None):
+        """Decode one image as an sRGB Pillow image.
+
+        `shrink` is applied before the colours are converted, which is much faster.
+        """
         handle = self._handle(index)
         image = _P()
         try:
@@ -188,6 +192,8 @@ class HeifFile:
             result = Image.frombuffer(
                 'RGB', (width, height), C.string_at(plane, stride.value * height),
                 'raw', 'RGB', stride.value, 1)
+            if shrink:
+                result = shrink(result)
 
             size = self._lib.heif_image_handle_get_raw_color_profile_size(handle)
             if size:

@@ -3,14 +3,13 @@
 import locale
 import os
 import shutil
-import tempfile
 import time
 from gettext import gettext as _
 from gettext import ngettext
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import day, library, metadata, portal, preferences, solar, wallpaper
+from . import day, library, metadata, portal, preferences, previews, solar, wallpaper
 from .mix import Mix
 from .worker import Worker
 
@@ -127,7 +126,6 @@ class Window(Adw.ApplicationWindow):
         self._entries = []
         self._twelve_hours = False
         self._previews = {}
-        self._preview_folder = None
         self._preview_worker = None
         self._convert_worker = None
         self._convert_folder = None
@@ -302,18 +300,18 @@ class Window(Adw.ApplicationWindow):
         if self.navigation.get_visible_page() is not self.preview_page:
             self.navigation.push(self.preview_page)
 
-        self._preview_folder = tempfile.mkdtemp(prefix='daypaper-')
+        self._load_previews()
+
+    def _load_previews(self):
+        path = self._file.get_path()
         self._preview_worker = Worker(
-            ['preview', file.get_path(), self._preview_folder], self._on_preview_event)
+            ['preview', path, previews.folder(path)], self._on_preview_event)
 
     def _close_preview(self):
         self._player.pause()
         if self._preview_worker:
             self._preview_worker.cancel()
             self._preview_worker = None
-        if self._preview_folder:
-            shutil.rmtree(self._preview_folder, ignore_errors=True)
-            self._preview_folder = None
         self._previews = {}
         self._schedule = None
         self.picture.set_paintable(None)
@@ -322,9 +320,11 @@ class Window(Adw.ApplicationWindow):
 
     def _on_preview_event(self, event):
         if event['event'] == 'info':
-            self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
+            if not self._schedule:  # or it only carries on
+                self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
         elif event['event'] == 'image':
             self._previews[event['index']] = Gdk.Texture.new_from_filename(event['path'])
+            self._update_summary()
             self._update_picture()
             self.preview_stack.set_visible_child_name('preview')
             self.bottom_stack.set_visible(True)
@@ -334,6 +334,13 @@ class Window(Adw.ApplicationWindow):
         else:
             self._preview_worker = None
 
+    def _update_summary(self):
+        text, done, total = (_summary(self._schedule), len(self._previews),
+                             len(self._schedule.images))
+        if self._preview_worker and done < total:
+            text += ' · ' + _('Loading {done} of {total}').format(done=done + 1, total=total)
+        self.summary_label.set_label(text)
+
     def _show_error(self, code):
         self.error_status.set_description(_error_text(code))
         self.preview_stack.set_visible_child_name('error')
@@ -342,7 +349,7 @@ class Window(Adw.ApplicationWindow):
 
     def _show_schedule(self, schedule):
         self._schedule = schedule
-        self.summary_label.set_label(_summary(schedule))
+        self._update_summary()
         self.time_box.set_visible(schedule.is_dynamic)
         self.style_toggle.set_visible(schedule.kind == metadata.APPEARANCE)
         self.notice.set_title({
@@ -472,6 +479,7 @@ class Window(Adw.ApplicationWindow):
         if self._preview_worker:
             self._preview_worker.cancel()
             self._preview_worker = None
+            self._update_summary()
         try:
             self._convert_folder = library.partial_folder()
         except OSError:
@@ -485,6 +493,8 @@ class Window(Adw.ApplicationWindow):
     @Gtk.Template.Callback()
     def on_cancel_clicked(self, _button):
         self._cancel_conversion()
+        if len(self._previews) < len(self._schedule.images):
+            self._load_previews()
 
     def _cancel_conversion(self):
         if self._convert_worker:
