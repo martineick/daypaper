@@ -24,6 +24,8 @@ that changes through the day.
 - Follow the clock, the sun, or light and dark style, just as the wallpaper was
   made to.
 - Keep converted wallpapers and switch between them.
+- Fits in on your desktop: an Adwaita look on GNOME, and your own colours, font and
+  Breeze style on KDE Plasma.
 
 ## Supported desktops
 
@@ -89,9 +91,9 @@ Uninstall with `ninja -C build uninstall`.
 - While a wallpaper is in use, a small background process changes the picture at
   the right times. It also starts when you log in. Your desktop asks for
   permission the first time.
-- Daypaper can't tell when you choose another wallpaper elsewhere. Press the stop
-  button next to the current wallpaper first, or it will be changed back at the
-  next time of day.
+- Daypaper can't tell when you choose another wallpaper elsewhere. Press **Stop**
+  next to the current wallpaper first, or it will be changed back at the next time
+  of day.
 - Wallpapers that follow the sun use the main city of your time zone as the
   location. Your actual location is never requested.
 
