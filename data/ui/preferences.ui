@@ -3,6 +3,7 @@
   <requires lib="libadwaita" version="1.8"/>
   <template class="DaypaperPreferences" parent="AdwPreferencesDialog">
     <property name="title" translatable="yes">Preferences</property>
+    <property name="content-height">500</property>
     <signal name="closed" handler="on_closed"/>
     <child>
       <object class="AdwPreferencesPage">

@@ -108,7 +108,7 @@ class Preferences(Adw.PreferencesDialog):
         else:
             self.add_toast(Adw.Toast(title=_('Your location isn’t available')
                                      if result == portal.UNAVAILABLE else
-                                     _('Daypaper isn’t allowed to know your location')))
+                                     _('Location access was refused')))
         self._update()
 
     def _stop_locating(self):
