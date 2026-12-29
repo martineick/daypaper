@@ -9,7 +9,7 @@ import time
 
 from gi.repository import GLib
 
-from . import day
+from . import day, solar
 from .worker import Worker
 
 _KEEP = 2
@@ -45,7 +45,8 @@ def prepare(wallpaper, settings, now, dark, callback):
 
     If mixing isn't possible, that is simply the current image.
     """
-    image, following, fraction = day.mix_now(wallpaper.schedule, now, dark)
+    image, following, fraction = day.mix_now(
+        wallpaper.schedule, now, dark, solar.chosen_place(settings))
     plain = wallpaper.image_path(image)
     if not fraction or not settings.get_boolean('blend'):
         callback(plain)

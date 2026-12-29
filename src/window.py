@@ -10,7 +10,7 @@ from gettext import ngettext
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import day, library, metadata, portal, wallpaper
+from . import day, library, metadata, portal, preferences, solar, wallpaper
 from .worker import Worker
 
 _RESOURCES = '/io/github/martineick/daypaper'
@@ -135,6 +135,8 @@ class Window(Adw.ApplicationWindow):
         self._settings.connect('changed::current', self._on_current_changed)
         self._portal = self.get_application().portal
         self._controller = wallpaper.Controller(app_id, self._settings, self._portal)
+        for key in ('blend', 'location', 'location-source'):
+            self._settings.connect(f'changed::{key}', self._on_preferences_changed)
         self._settings.bind('window-width', self, 'default-width', Gio.SettingsBindFlags.DEFAULT)
         self._settings.bind('window-height', self, 'default-height', Gio.SettingsBindFlags.DEFAULT)
         self._settings.bind('image-size', self.size_row, 'selected',
@@ -150,6 +152,7 @@ class Window(Adw.ApplicationWindow):
 
         library.clean_up()
         self._show_library()
+        preferences.refresh_location(self._portal, self._settings)
 
     # Size
 
@@ -327,13 +330,21 @@ class Window(Adw.ApplicationWindow):
         }.get(schedule.kind, ''))
         self.notice.set_revealed(schedule.kind in (metadata.EVEN, metadata.SINGLE))
         if schedule.is_dynamic:
-            self._entries = day.day_entries(schedule)
+            self._load_entries()
             self._twelve_hours = self._uses_twelve_hours()
             now = time.localtime()
             self.time_scale.set_value(now.tm_hour * 60 + now.tm_min)
         dark = Adw.StyleManager.get_default().get_dark()
         self.style_toggle.set_active_name('dark' if dark else 'light')
         self._update_time()
+
+    def _load_entries(self):
+        self._entries = day.day_entries(self._schedule, None, solar.chosen_place(self._settings))
+
+    def _on_preferences_changed(self, *_args):
+        if self._schedule and self._schedule.is_dynamic:
+            self._load_entries()
+            self._update_picture()
 
     def _uses_twelve_hours(self):
         setting = self._portal.setting('org.gnome.desktop.interface', 'clock-format', None)

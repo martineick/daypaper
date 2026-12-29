@@ -7,13 +7,16 @@ from . import metadata, solar
 BLEND = 15 * 60  # seconds before a change in which the next image fades in
 
 
-def day_entries(schedule, now=None):
-    """Return today's sorted [seconds since midnight, image] list."""
+def day_entries(schedule, now=None, place=None):
+    """Return today's sorted [seconds since midnight, image] list.
+
+    `place` is a (latitude, longitude), by default that of the time zone.
+    """
     if schedule.kind == metadata.SOLAR:
         now = now or datetime.now()
         # Keep the zone rather than a fixed offset, so DST days come out right.
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        return solar.day_entries(schedule.entries, *solar.coordinates(), midnight)
+        return solar.day_entries(schedule.entries, *(place or solar.coordinates()), midnight)
     return merge(schedule.entries)
 
 
@@ -52,14 +55,14 @@ def mix_at(entries, seconds):
     return image, following, max(0, minutes * 60 / duration)
 
 
-def mix_now(schedule, now=None, dark=False):
+def mix_now(schedule, now=None, dark=False, place=None):
     """Return what mix_at does, for a schedule at a local time."""
     # Images without a schedule may have nothing in common, so they aren't mixed.
     if schedule.kind not in (metadata.CLOCK, metadata.SOLAR):
         image = image_now(schedule, now, dark)
         return image, image, 0
     now = now or datetime.now()
-    return mix_at(day_entries(schedule, now), _seconds(now))
+    return mix_at(day_entries(schedule, now, place), _seconds(now))
 
 
 def _seconds(now):

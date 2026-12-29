@@ -15,6 +15,19 @@
       <default>true</default>
       <summary>Fade in the next image shortly before a change</summary>
     </key>
+    <key name="location-source" type="s">
+      <choices>
+        <choice value="time-zone"/>
+        <choice value="automatic"/>
+        <choice value="manual"/>
+      </choices>
+      <default>'time-zone'</default>
+      <summary>Where the location for sun-based wallpapers comes from</summary>
+    </key>
+    <key name="location" type="(dd)">
+      <default>(0.0, 0.0)</default>
+      <summary>Latitude and longitude, unless the time zone is used</summary>
+    </key>
     <key name="image-size" type="u">
       <range min="0" max="1"/>
       <default>0</default>

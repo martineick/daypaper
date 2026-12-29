@@ -31,7 +31,8 @@ class Background(Gio.Application):
             self._portal = portal.Portal(self._app_id)
             self._portal.watch(portal.APPEARANCE, self.update)
             self._settings = Gio.Settings.new(self._app_id)
-            self._settings.connect('changed::current', lambda *_args: self.update())
+            for key in ('current', 'blend', 'location', 'location-source'):
+                self._settings.connect(f'changed::{key}', lambda *_args: self.update())
             # Checking the clock, rather than waiting for the next change, copes
             # with suspend, daylight saving and a new time zone.
             GLib.timeout_add_seconds(_INTERVAL, self._on_interval)

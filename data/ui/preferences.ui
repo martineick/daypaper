@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="libadwaita" version="1.8"/>
+  <template class="DaypaperPreferences" parent="AdwPreferencesDialog">
+    <property name="title" translatable="yes">Preferences</property>
+    <signal name="closed" handler="on_closed"/>
+    <child>
+      <object class="AdwPreferencesPage">
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="AdwSwitchRow" id="blend_row">
+                <property name="title" translatable="yes">_Fade Between Images</property>
+                <property name="use-underline">True</property>
+                <property name="subtitle" translatable="yes">Bring in the next image over the last 15 minutes</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Location</property>
+            <property name="description" translatable="yes">Used for wallpapers that follow the sun. It stays on this computer.</property>
+            <child>
+              <object class="AdwComboRow" id="source_row">
+                <property name="title" translatable="yes">_Source</property>
+                <property name="use-underline">True</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Time Zone</item>
+                      <item translatable="yes">Automatic</item>
+                      <item translatable="yes">Coordinates</item>
+                    </items>
+                  </object>
+                </property>
+                <signal name="notify::selected" handler="on_source_changed"/>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="latitude_row">
+                <property name="title" translatable="yes">_Latitude</property>
+                <property name="use-underline">True</property>
+                <property name="subtitle" translatable="yes">Negative in the south</property>
+                <property name="digits">2</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">-90</property>
+                    <property name="upper">90</property>
+                    <property name="step-increment">0.5</property>
+                    <property name="page-increment">10</property>
+                  </object>
+                </property>
+                <signal name="notify::value" handler="on_place_changed"/>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="longitude_row">
+                <property name="title" translatable="yes">L_ongitude</property>
+                <property name="use-underline">True</property>
+                <property name="subtitle" translatable="yes">Negative in the west</property>
+                <property name="digits">2</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">-180</property>
+                    <property name="upper">180</property>
+                    <property name="step-increment">0.5</property>
+                    <property name="page-increment">10</property>
+                  </object>
+                </property>
+                <signal name="notify::value" handler="on_place_changed"/>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

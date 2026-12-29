@@ -40,6 +40,7 @@ class Application(Adw.Application):
                                     os.path.join(data, 'breeze'))
         for name, callback, shortcuts in (
                 ('about', self._show_about, []),
+                ('preferences', self._show_preferences, ['<Control>comma']),
                 ('quit', self._quit, ['<Control>q'])):
             action = Gio.SimpleAction.new(name, None)
             action.connect('activate', callback)
@@ -63,6 +64,12 @@ class Application(Adw.Application):
     def _quit(self, *_args):
         for window in self.get_windows():
             window.close()
+
+    def _show_preferences(self, *_args):
+        from .preferences import Preferences
+        window = self._window()
+        if not isinstance(window.get_visible_dialog(), Preferences):
+            Preferences(self).present(window)
 
     def _show_about(self, *_args):
         dialog = Adw.AboutDialog(

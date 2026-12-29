@@ -139,6 +139,29 @@ class Day(unittest.TestCase):
                 self.assertEqual(day.image_now(schedule, noon), 2)
                 self.assertEqual(day.image_now(schedule, noon - timedelta(hours=12)), 0)
 
+    def test_chosen_place(self):
+        schedule = metadata.read_schedule(xmp('solar', SOLAR), 4)
+        moment = datetime(2026, 6, 21, 12)
+        with TimeZone('Europe/Oslo'):
+            north, south = (day.day_entries(schedule, moment, place)
+                            for place in ((59.9, 10.8), (-59.9, 10.8)))
+            self.assertEqual(north, day.day_entries(schedule, moment, (59.9, 10.8)))
+            self.assertNotEqual(north, south)
+            self.assertEqual(day.mix_now(schedule, moment, False, (0, -169.2))[0], 0)  # night
+
+    def test_place_from_settings(self):
+        def place(source, *values):
+            settings = mock.Mock()
+            settings.get_string.return_value = source
+            settings.get_value.return_value.unpack.return_value = values
+            return solar.chosen_place(settings)
+        self.assertIsNone(place('time-zone', 59.9, 10.8))
+        for source in ('automatic', 'manual'):
+            self.assertEqual(place(source, 59.9, 10.8), (59.9, 10.8))
+            self.assertEqual(place(source, -90.0, 180.0), (-90.0, 180.0))
+            for wrong in ((91.0, 0.0), (0.0, -181.0), (float('nan'), 0.0), (0.0, float('inf'))):
+                self.assertIsNone(place(source, *wrong))
+
     def test_new_time_zone(self):
         moment = datetime(2026, 1, 15, 11, 30, tzinfo=timezone.utc).timestamp()
         for zone, image in (('Europe/London', 0), ('Europe/Oslo', 1), ('America/New_York', 0),

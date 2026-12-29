@@ -105,6 +105,16 @@ def _resolve_alias(zone):
     return None
 
 
+def chosen_place(settings):
+    """Return the (latitude, longitude) from the settings, or None for the time zone's."""
+    if settings.get_string('location-source') == 'time-zone':
+        return None
+    latitude, longitude = settings.get_value('location').unpack()
+    # Also false for values that aren't numbers.
+    valid = -90 <= latitude <= 90 and -180 <= longitude <= 180
+    return (latitude, longitude) if valid else None
+
+
 def coordinates(zone=None):
     """Return the (latitude, longitude) of a time zone's main city."""
     zone = zone or zone_name()

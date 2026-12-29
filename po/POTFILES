@@ -1,7 +1,9 @@
 data/io.github.martineick.daypaper.desktop.in
 data/ui/window.ui
 data/ui/wallpaper-row.ui
+data/ui/preferences.ui
 data/ui/shortcuts-dialog.ui
 src/main.py
 src/window.py
+src/preferences.py
 src/wallpaper.py

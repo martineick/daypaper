@@ -44,7 +44,7 @@ def settle():
 class Case(unittest.TestCase):
     def setUp(self):
         self.settings = Gio.Settings.new(APP_ID)
-        for key in ('current', 'shown', 'blend'):
+        for key in ('current', 'shown', 'blend', 'location', 'location-source'):
             self.settings.reset(key)
 
     def desktop(self, *arguments):
@@ -225,6 +225,67 @@ class Changing(Running):
         code = ('import sys; sys.path.insert(0, sys.argv[1]); import daypaper.background; '
                 'sys.exit(any("Gtk" in name for name in sys.modules))')
         subprocess.run([sys.executable, '-c', code, os.environ['DAYPAPER_PATH']], check=True)
+
+
+class Locating(Case):
+    def locate(self, *arguments):
+        self.desktop(*arguments)
+        results = []
+        self.addCleanup(portal.Portal(APP_ID).locate(lambda *values: results.append(values)))
+        return results
+
+    def test_found(self):
+        results = self.locate('allow', 'location=yes')
+        self.assertTrue(wait(lambda: results))
+        settle()
+        self.assertEqual(results, [(portal.SUCCESS, 69.6492, 18.9553)])
+        self.assertEqual(self.requests('CreateSession')[0]['accuracy'], 2)
+        self.assertEqual(len(self.requests('Close')), 1)
+
+    def test_refused(self):
+        results = self.locate('allow', 'location=no')
+        self.assertTrue(wait(lambda: results))
+        self.assertEqual(results[0][0], portal.DENIED)
+
+    def test_missing(self):
+        results = self.locate('allow')
+        self.assertTrue(wait(lambda: results))
+        self.assertEqual(results[0][0], portal.UNAVAILABLE)
+
+    def test_no_answer(self):
+        with mock.patch.object(portal, '_LOCATION_WAIT', 1):
+            results = self.locate('allow', 'location=silent')
+            self.assertTrue(wait(lambda: results))
+        settle()
+        self.assertEqual(results, [(portal.UNAVAILABLE, None, None)])
+        self.assertEqual(len(self.requests('Close')), 1)
+
+    def test_given_up(self):
+        for early in (True, False):
+            with self.subTest(early=early):
+                self.desktop('allow', 'location=silent')
+                callback = mock.Mock()
+                cancel = portal.Portal(APP_ID).locate(callback)
+                if not early:
+                    self.assertTrue(wait(lambda: self.requests('Start')))
+                cancel()
+                cancel()
+                settle()
+                self.assertEqual(len(self.requests('Close')), 1)
+                callback.assert_not_called()
+                self.process.kill()
+                self.process.wait()
+
+    def test_never_asked_by_the_background_process(self):
+        self.desktop('allow', 'location=yes')
+        self.settings.set_value('location', GLib.Variant('(dd)', (59.9, 10.8)))
+        self.settings.set_string('location-source', 'automatic')
+        self.settings.set_string('current', self.add(CLOCK).id)
+        process = background.Background(APP_ID)
+        self.addCleanup(setattr, process, 'update', lambda: None)
+        process.do_activate()
+        settle()
+        self.assertEqual(self.requests('CreateSession'), [])
 
 
 class Mixing(Running):

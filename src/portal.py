@@ -18,6 +18,9 @@ APPEARANCE = 'org.freedesktop.appearance'  # settings shared by all desktops
 _BUS = 'org.freedesktop.portal.Desktop'
 _PATH = '/org/freedesktop/portal/desktop'
 _SETTINGS = 'org.freedesktop.portal.Settings'
+_LOCATION = 'org.freedesktop.portal.Location'
+_CITY = 2           # how exact the location has to be
+_LOCATION_WAIT = 30  # seconds
 
 
 class Portal:
@@ -111,6 +114,78 @@ class Portal:
             callback(result)
 
         self._request('org.freedesktop.portal.Background', 'RequestBackground', build, on_result)
+
+    def locate(self, callback):
+        """Find out roughly where the computer is, once.
+
+        `callback` receives (result, latitude, longitude). Returns a function that
+        gives up, after which `callback` isn't called.
+        """
+        session = f'daypaper{next(self._tokens)}'
+        handle = subscription = timer = None
+        finished = False
+
+        def end():
+            nonlocal finished
+            finished = True
+            if subscription is not None:
+                self._bus.signal_unsubscribe(subscription)
+            if timer is not None:
+                GLib.source_remove(timer)
+            if handle:
+                self._bus.call(_BUS, handle, 'org.freedesktop.portal.Session', 'Close', None,
+                               None, Gio.DBusCallFlags.NONE, -1, None, None)
+
+        def finish(result, latitude=None, longitude=None):
+            if not finished:
+                end()
+                callback(result, latitude, longitude)
+
+        def on_updated(_bus, _sender, _path, _interface, _signal, parameters):
+            where, values = parameters.unpack()
+            if where == handle and 'Latitude' in values and 'Longitude' in values:
+                finish(SUCCESS, values['Latitude'], values['Longitude'])
+
+        def on_timeout():
+            nonlocal timer
+            timer = None
+            finish(UNAVAILABLE)
+            return GLib.SOURCE_REMOVE
+
+        def on_started(result, _values):
+            nonlocal timer
+            if result != SUCCESS:
+                finish(result)
+            elif not finished:
+                # The question may take any time, but the answer shouldn't.
+                timer = GLib.timeout_add_seconds(_LOCATION_WAIT, on_timeout)
+
+        def on_created(bus, result):
+            nonlocal handle
+            try:
+                handle, = bus.call_finish(result).unpack()
+            except GLib.Error:
+                finish(UNAVAILABLE)
+                return
+            if finished:
+                end()  # given up meanwhile
+                return
+            self._request(_LOCATION, 'Start',
+                          lambda options: GLib.Variant('(osa{sv})', (handle, '', options)),
+                          on_started)
+
+        subscription = self._bus.signal_subscribe(
+            _BUS, _LOCATION, 'LocationUpdated', _PATH, None, Gio.DBusSignalFlags.NONE, on_updated)
+        self._bus.call(
+            _BUS, _PATH, _LOCATION, 'CreateSession',
+            GLib.Variant('(a{sv})', ({'session_handle_token': GLib.Variant('s', session),
+                                      'accuracy': GLib.Variant('u', _CITY)},)),
+            None, Gio.DBusCallFlags.NONE, -1, None, on_created)
+
+        def cancel():
+            if not finished:
+                end()
+        return cancel
 
     def setting(self, namespace, key, default):
         """Read a desktop setting."""
