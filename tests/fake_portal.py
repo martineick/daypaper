@@ -32,7 +32,8 @@ def on_call(bus, sender, _path, _interface, method, parameters, invocation):
     values = parameters.unpack()
     if method == 'Read':
         if values[1] == 'color-scheme':
-            value = GLib.Variant('v', GLib.Variant('u', 1 if DARK else 2))
+            # Read wraps the value twice, as the real portal does.
+            value = GLib.Variant('v', GLib.Variant('v', GLib.Variant('u', 1 if DARK else 2)))
             invocation.return_value(GLib.Variant.new_tuple(value))
         else:
             invocation.return_dbus_error('org.freedesktop.portal.Error.NotFound', 'No setting')

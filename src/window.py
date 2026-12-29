@@ -13,7 +13,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from . import day, library, metadata, portal, wallpaper
 from .worker import Worker
 
-_RESOURCES = '/io.github.martineick.daypaper'
+_RESOURCES = '/io/github/martineick/daypaper'
 _HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
 
 

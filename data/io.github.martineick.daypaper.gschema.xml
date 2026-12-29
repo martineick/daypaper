@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="io.github.martineick.daypaper" path="/io.github.martineick.daypaper/">
+  <schema id="io.github.martineick.daypaper" path="/io/github/martineick/daypaper/">
     <key name="window-width" type="i"><default>680</default></key>
     <key name="window-height" type="i"><default>740</default></key>
     <key name="current" type="s">
