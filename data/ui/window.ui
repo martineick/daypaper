@@ -244,22 +244,6 @@
                               <object class="AdwPreferencesGroup" id="options_group">
                                 <property name="margin-top">12</property>
                                 <child>
-                                  <object class="AdwComboRow" id="transition_row">
-                                    <property name="title" translatable="yes">_Transition</property>
-                                    <property name="use-underline">True</property>
-                                    <property name="subtitle" translatable="yes">How one image changes to the next</property>
-                                    <property name="model">
-                                      <object class="GtkStringList">
-                                        <items>
-                                          <item translatable="yes">Instant</item>
-                                          <item translatable="yes">Short Fade</item>
-                                          <item translatable="yes">Continuous</item>
-                                        </items>
-                                      </object>
-                                    </property>
-                                  </object>
-                                </child>
-                                <child>
                                   <object class="AdwComboRow" id="size_row">
                                     <property name="title" translatable="yes">_Image Size</property>
                                     <property name="use-underline">True</property>

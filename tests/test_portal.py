@@ -1,0 +1,202 @@
+"""Tests what is sent to the desktop. Must run under dbus-run-session."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from unittest import mock
+
+_DATA = tempfile.TemporaryDirectory()
+os.environ |= {'XDG_DATA_HOME': _DATA.name, 'XDG_CONFIG_HOME': _DATA.name,
+               'GSETTINGS_BACKEND': 'memory'}
+sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
+
+from gi.repository import Gio, GLib  # noqa: E402
+
+from daypaper import background, library, metadata, portal, wallpaper  # noqa: E402
+
+APP_ID = os.environ['DAYPAPER_APP_ID']
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_portal.py')
+CLOCK = metadata.Schedule(metadata.CLOCK, [[0, 0], [43200, 1]])
+APPEARANCE = metadata.Schedule(metadata.APPEARANCE, [], 0, 1)
+SINGLE = metadata.Schedule(metadata.SINGLE)
+MORNING, EVENING = datetime(2026, 1, 1, 9), datetime(2026, 1, 1, 20)
+
+
+def wait(condition, seconds=5):
+    """Run the main loop until something is true."""
+    context, expired = GLib.MainContext.default(), []
+    source = GLib.timeout_add(int(seconds * 1000), lambda: expired.append(1))
+    while not condition() and not expired:
+        context.iteration(True)
+    if not expired:
+        GLib.source_remove(source)
+    return not expired
+
+
+def settle():
+    wait(lambda: False, 0.3)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.settings = Gio.Settings.new(APP_ID)
+        for key in ('current', 'shown'):
+            self.settings.reset(key)
+
+    def desktop(self, *arguments):
+        """Start a fake desktop whose requests end up in self.requests()."""
+        process = subprocess.Popen([sys.executable, FAKE, *arguments],
+                                   stdout=subprocess.PIPE, text=True)
+        self.process = process
+        self.assertEqual(json.loads(process.stdout.readline())['method'], 'ready')
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        os.set_blocking(process.stdout.fileno(), False)
+        self.log = []
+
+    def requests(self, method='SetWallpaperFile'):
+        while line := self.process.stdout.readline():
+            self.log.append(json.loads(line))
+        return [entry for entry in self.log if entry['method'] == method]
+
+    def files(self):
+        return [entry['file'] for entry in self.requests()]
+
+    def add(self, schedule):
+        folder = library.partial_folder()
+        names = {index: f'{index}.jpg' for index in schedule.images}
+        for name in names.values():
+            with open(os.path.join(folder, name), 'w') as file:
+                file.write(name)
+        item = library.add(folder, 'Test', ['x', 1], schedule, names)
+        self.addCleanup(item.delete)
+        return item
+
+
+class Applying(Case):
+    def apply(self, item):
+        results = []
+        controller = wallpaper.Controller(APP_ID, self.settings, portal.Portal(APP_ID))
+        with mock.patch.object(controller, '_start') as start:
+            controller.apply(item, results.append)
+            self.assertTrue(wait(lambda: results))
+        self.started = start.called
+        settle()
+        self.assertEqual(len(results), 1)
+        return controller, results[0]
+
+    def test_allowed(self):
+        self.desktop('allow')
+        item = self.add(CLOCK)
+        controller, result = self.apply(item)
+        self.assertEqual(result, portal.SUCCESS)
+        self.assertTrue(self.started and controller.is_active(item))
+        request, = self.requests()
+        self.assertEqual((request['set_on'], request['preview']), ('background', False))
+        request, = self.requests('RequestBackground')
+        self.assertEqual((request['autostart'], request['command'][1]), (True, '--background'))
+        controller.stop()
+        self.assertFalse(controller.is_active(item))
+        settle()
+        self.assertFalse(self.requests('RequestBackground')[-1]['autostart'])
+
+    def test_refused(self):
+        self.desktop('deny')
+        item = self.add(CLOCK)
+        controller, result = self.apply(item)
+        self.assertEqual(result, portal.DENIED)
+        self.assertFalse(self.started or controller.is_active(item))
+
+    def test_missing(self):
+        self.desktop('missing')
+        self.assertEqual(self.apply(self.add(CLOCK))[1], portal.UNAVAILABLE)
+
+    def test_no_start_at_login(self):
+        self.desktop('no-autostart')
+        item = self.add(CLOCK)
+        controller, result = self.apply(item)
+        self.assertEqual(result, wallpaper.NOT_KEPT)
+        self.assertTrue(self.started and controller.is_active(item))
+
+    def test_ordinary_picture_needs_no_background_process(self):
+        self.desktop('allow')
+        self.assertEqual(self.apply(self.add(SINGLE))[1], portal.SUCCESS)
+        self.assertFalse(self.started or self.requests('RequestBackground'))
+
+
+class Changing(Case):
+    def start(self, item, now=MORNING):
+        self.settings.set_string('current', item.id if item else '')
+        process = background.Background(APP_ID)
+        process.now = now
+        for name, value in (('_now', lambda: process.now), ('quit', mock.Mock())):
+            patch = mock.patch.object(process, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        # Later tests change the same settings, which this one must then ignore.
+        self.addCleanup(setattr, process, 'update', lambda: None)
+        process.do_activate()
+        settle()
+        return process
+
+    def test_changes_once_per_picture(self):
+        self.desktop('allow')
+        process = self.start(self.add(CLOCK))
+        for _ in range(3):
+            process.update()
+            settle()
+        self.assertEqual(self.files(), ['0.jpg'])
+        process.now = EVENING
+        process.update()
+        process.update()
+        settle()
+        self.assertEqual(self.files(), ['0.jpg', '1.jpg'])
+        process.quit.assert_not_called()
+
+    def test_leaves_the_picture_alone_at_login(self):
+        self.desktop('allow')
+        item = self.add(CLOCK)
+        self.settings.set_string('shown', item.image_path(0))
+        self.start(item)
+        self.assertEqual(self.files(), [])
+
+    def test_dark_style(self):
+        self.desktop('allow', 'dark')
+        self.start(self.add(APPEARANCE))
+        self.assertEqual(self.files(), ['1.jpg'])
+
+    def test_tries_again_after_a_failure(self):
+        self.desktop('deny')
+        process = self.start(self.add(CLOCK))
+        self.assertEqual(self.settings.get_string('shown'), '')
+        process.update()
+        settle()
+        self.assertEqual(self.files(), ['0.jpg', '0.jpg'])
+
+    def test_quits_when_there_is_nothing_to_do(self):
+        self.desktop('allow')
+        self.start(None).quit.assert_called()
+        self.start(self.add(SINGLE)).quit.assert_called()
+        self.assertEqual(self.files(), [])
+
+    def test_quits_when_stopped(self):
+        self.desktop('allow')
+        process = self.start(self.add(CLOCK))
+        process.quit.assert_not_called()
+        self.settings.set_string('current', '')
+        settle()
+        process.quit.assert_called()
+
+    def test_does_not_load_gtk(self):
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); import daypaper.background; '
+                'sys.exit(any("Gtk" in name for name in sys.modules))')
+        subprocess.run([sys.executable, '-c', code, os.environ['DAYPAPER_PATH']], check=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

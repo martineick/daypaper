@@ -13,11 +13,10 @@ import json
 import os
 import signal
 import sys
-import time
 
 from PIL import Image
 
-from . import metadata, slideshow
+from . import day, metadata
 from .heif import HeifError, HeifFile
 
 _PREVIEW_WIDTH = 1280
@@ -53,9 +52,7 @@ def _preview_order(schedule):
     """Start with the image for the current time, then spread over the rest."""
     images = schedule.images
     if schedule.is_dynamic:
-        now = time.localtime()
-        first = images.index(slideshow.image_at(
-            slideshow.day_entries(schedule), now.tm_hour * 3600 + now.tm_min * 60))
+        first = images.index(day.image_now(schedule))
         images = images[first:] + images[:first]
     order = []
     step = len(images)

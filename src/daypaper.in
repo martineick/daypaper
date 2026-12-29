@@ -14,6 +14,10 @@ for module in (locale, gettext):
     module.bindtextdomain('daypaper', '@localedir@')
     module.textdomain('daypaper')
 
+if sys.argv[1:] == ['--background']:
+    from daypaper.background import Background
+    sys.exit(Background('@app_id@').run(sys.argv[:1]))
+
 from gi.repository import Gio
 
 from daypaper.main import Application

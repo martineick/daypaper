@@ -4,3 +4,4 @@ data/ui/wallpaper-row.ui
 data/ui/shortcuts-dialog.ui
 src/main.py
 src/window.py
+src/wallpaper.py

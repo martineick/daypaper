@@ -1,74 +1,70 @@
-"""Sets the desktop background and keeps its schedule current."""
+"""Puts a wallpaper in use and hands it over to the background process."""
+
+import os
+import sys
+from gettext import gettext as _
 
 from gi.repository import Gio, GLib
 
-from . import library
+from . import background, portal
 
-_SCHEMA = 'org.gnome.desktop.background'
-_TIMER = 'daypaper-refresh.timer'
-
-
-def _settings():
-    return Gio.Settings.new(_SCHEMA)
+NOT_KEPT = 'not-kept'  # set, but the desktop won't start Daypaper at login
 
 
-def _uri(path):
-    return Gio.File.new_for_path(path).get_uri()
+class Controller:
+    def __init__(self, app_id, settings, desktop):
+        self._app_id = app_id
+        self._settings = settings
+        self._portal = desktop
+        self._latest = 0
 
+    def is_active(self, wallpaper):
+        return self._settings.get_string('current') == wallpaper.id
 
-def _current_uris():
-    settings = _settings()
-    return {settings.get_string('picture-uri'), settings.get_string('picture-uri-dark')}
+    def apply(self, wallpaper, callback):
+        """Set a wallpaper. `callback` receives a portal result or NOT_KEPT.
 
+        The first picture is set from here, so that the desktop asks for
+        permission while the window is open.
+        """
+        self._latest += 1
+        attempt = self._latest
+        path = wallpaper.path_now(dark=self._portal.is_dark())
 
-def is_active(wallpaper):
-    return any(_uri(path) in _current_uris() for path in wallpaper.paths)
+        def on_set(result):
+            if result != portal.SUCCESS or attempt != self._latest:
+                callback(result)
+                return
+            changed_before = bool(self._settings.get_string('current'))
+            self._settings.set_string('shown', path)
+            self._settings.set_string('current', wallpaper.id)
+            Gio.Settings.sync()
+            if wallpaper.schedule.changes:
+                self._start()
+                self._portal.request_background(
+                    [os.path.abspath(sys.argv[0]), '--background'],
+                    _('Change the wallpaper through the day'),
+                    lambda kept: callback(result if kept == portal.SUCCESS else NOT_KEPT))
+            else:
+                if changed_before:
+                    self._forget()
+                callback(result)
 
+        self._portal.set_wallpaper(path, on_set)
 
-def _set_timer(enabled):
-    action = 'enable' if enabled else 'disable'
-    try:
-        process = Gio.Subprocess.new(
-            ['systemctl', '--user', action, '--now', _TIMER],
-            Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
-        process.wait()
-        return process.get_successful()
-    except GLib.Error:
-        return False
+    def stop(self):
+        """Leave the desktop as it is from now on."""
+        self._latest += 1
+        self._settings.set_string('current', '')
+        self._settings.set_string('shown', '')
+        Gio.Settings.sync()
+        self._forget()
 
+    def _forget(self):
+        self._portal.request_background(None, '', lambda _result: None)
 
-def _point_to(wallpaper):
-    light, dark = wallpaper.paths
-    settings = _settings()
-    settings.delay()
-    settings.set_string('picture-uri', _uri(light))
-    settings.set_string('picture-uri-dark', _uri(dark))
-    settings.set_string('picture-options', 'zoom')
-    settings.apply()
-    Gio.Settings.sync()
-
-
-def apply(wallpaper):
-    """Set the wallpaper. Return False if it can't be kept up to date."""
-    wallpaper.refresh(_point_to)
-    _point_to(wallpaper)
-    dynamic = wallpaper.schedule.is_dynamic
-    return _set_timer(dynamic) or not dynamic
-
-
-def reset():
-    """Go back to the default background."""
-    settings = _settings()
-    for key in ('picture-uri', 'picture-uri-dark', 'picture-options'):
-        settings.reset(key)
-    Gio.Settings.sync()
-    _set_timer(False)
-
-
-def refresh():
-    """Update the schedule in use. Run by the timer."""
-    for wallpaper in library.wallpapers():
-        if wallpaper.schedule.is_dynamic and is_active(wallpaper):
-            wallpaper.refresh(_point_to)
-            return
-    _set_timer(False)
+    def _start(self):
+        name = background.application_id(self._app_id)
+        Gio.bus_get_sync(Gio.BusType.SESSION, None).call(
+            name, '/' + name.replace('.', '/'), 'org.freedesktop.Application', 'Activate',
+            GLib.Variant('(a{sv})', ({},)), None, Gio.DBusCallFlags.NONE, -1, None, None)

@@ -1,5 +1,6 @@
 """The main window."""
 
+import locale
 import os
 import shutil
 import tempfile
@@ -9,11 +10,10 @@ from gettext import ngettext
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import library, metadata, slideshow, wallpaper
+from . import day, library, metadata, portal, wallpaper
 from .worker import Worker
 
 _RESOURCES = '/io.github.martineick.daypaper'
-_TRANSITIONS = [slideshow.INSTANT, slideshow.SHORT, slideshow.CONTINUOUS]
 _HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
 
 
@@ -33,12 +33,22 @@ def _summary(schedule):
     return f'{images} · {_kind_text(schedule.kind)}'
 
 
+def _result_text(result):
+    return {
+        portal.SUCCESS: _('Wallpaper set'),
+        portal.DENIED: _('The wallpaper wasn’t changed. Check that Daypaper is allowed to '
+                         'change it in your system’s settings.'),
+        portal.UNAVAILABLE: _('Your desktop doesn’t let apps change the wallpaper'),
+        wallpaper.NOT_KEPT: _('Wallpaper set, but it may stop changing after you log out'),
+    }[result]
+
+
 def _error_text(code):
     return {
         'not-heic': _('This isn’t a HEIC file, or it is damaged.'),
         'damaged': _('The file is damaged and can’t be read.'),
-        'codec': _('Support for HEIC images is missing. Install “libheif-freeworld” '
-                   'from RPM Fusion, then try again.'),
+        'codec': _('Support for HEIC images is missing. Install HEVC support for libheif, '
+                   'then try again.'),
         'disk-full': _('There isn’t enough free disk space.'),
         'write': _('The wallpaper couldn’t be read or saved.'),
         'memory': _('There isn’t enough free memory.'),
@@ -51,6 +61,7 @@ class WallpaperRow(Adw.ActionRow):
 
     thumbnail = Gtk.Template.Child()
     active_icon = Gtk.Template.Child()
+    stop_button = Gtk.Template.Child()
     delete_button = Gtk.Template.Child()
 
     def __init__(self, item, active):
@@ -64,6 +75,7 @@ class WallpaperRow(Adw.ActionRow):
 
     def set_active(self, active):
         self.active_icon.set_visible(active)
+        self.stop_button.set_visible(active and self.item.schedule.changes)
 
 
 @Gtk.Template(resource_path=f'{_RESOURCES}/ui/window.ui')
@@ -86,7 +98,6 @@ class Window(Adw.ApplicationWindow):
     style_toggle = Gtk.Template.Child()
     summary_label = Gtk.Template.Child()
     options_group = Gtk.Template.Child()
-    transition_row = Gtk.Template.Child()
     size_row = Gtk.Template.Child()
     bottom_stack = Gtk.Template.Child()
     set_button = Gtk.Template.Child()
@@ -97,6 +108,7 @@ class Window(Adw.ApplicationWindow):
         self._file = None
         self._schedule = None
         self._entries = []
+        self._twelve_hours = False
         self._previews = {}
         self._preview_folder = None
         self._preview_worker = None
@@ -104,14 +116,13 @@ class Window(Adw.ApplicationWindow):
         self._convert_folder = None
         self._deleting = {}
 
-        self._interface = Gio.Settings.new('org.gnome.desktop.interface')
-        self._background = Gio.Settings.new('org.gnome.desktop.background')
-        self._background.connect('changed', self._on_background_changed)
-        self._settings = Gio.Settings.new(self.get_application().get_application_id())
+        app_id = self.get_application().get_application_id()
+        self._settings = Gio.Settings.new(app_id)
+        self._settings.connect('changed::current', self._on_current_changed)
+        self._portal = portal.Portal(app_id)
+        self._controller = wallpaper.Controller(app_id, self._settings, self._portal)
         self._settings.bind('window-width', self, 'default-width', Gio.SettingsBindFlags.DEFAULT)
         self._settings.bind('window-height', self, 'default-height', Gio.SettingsBindFlags.DEFAULT)
-        self._settings.bind('transition', self.transition_row, 'selected',
-                            Gio.SettingsBindFlags.DEFAULT)
         self._settings.bind('image-size', self.size_row, 'selected',
                             Gio.SettingsBindFlags.DEFAULT)
 
@@ -132,29 +143,40 @@ class Window(Adw.ApplicationWindow):
         self.library_list.remove_all()
         items = [w for w in library.wallpapers() if w.id not in self._deleting]
         for item in items:
-            row = WallpaperRow(item, wallpaper.is_active(item))
+            row = WallpaperRow(item, self._controller.is_active(item))
             row.connect('activated', self._on_row_activated)
+            row.stop_button.connect('clicked', self._on_stop)
             row.delete_button.connect('clicked', self._on_delete, row)
             self.library_list.append(row)
         self.home_stack.set_visible_child_name('library' if items else 'empty')
         self.home_open_button.set_visible(bool(items))
 
-    def _on_background_changed(self, *_args):
+    def _on_current_changed(self, *_args):
         for row in self.library_list:
-            row.set_active(wallpaper.is_active(row.item))
+            row.set_active(self._controller.is_active(row.item))
 
     def _on_row_activated(self, row):
         self._apply(row.item)
 
-    def _apply(self, item):
+    def _apply(self, item, on_success=None):
+        application = self.get_application()
+
+        def on_applied(result):
+            application.release()
+            self._toast(_result_text(result))
+            if on_success and result in (portal.SUCCESS, wallpaper.NOT_KEPT):
+                on_success()
+
+        application.hold()  # finish even if the window is closed
         try:
-            current = wallpaper.apply(item)
-        except (OSError, GLib.Error):
+            self._controller.apply(item, on_applied)
+        except OSError:
+            application.release()
             self._toast(_('Couldn’t set the wallpaper'))
-            return False
-        self._toast(_('Wallpaper set') if current else
-                    _('Wallpaper set, but its times won’t be updated automatically'))
-        return True
+
+    def _on_stop(self, _button):
+        self._controller.stop()
+        self._toast(_('The wallpaper will stay as it is now'))
 
     def _toast(self, title):
         self.toasts.dismiss_all()  # only the latest message matters
@@ -177,8 +199,8 @@ class Window(Adw.ApplicationWindow):
 
     def _on_delete_final(self, _toast, item):
         if self._deleting.pop(item.id, None):
-            if wallpaper.is_active(item):
-                wallpaper.reset()
+            if self._controller.is_active(item):
+                self._controller.stop()
             item.delete()
 
     # Opening
@@ -265,7 +287,6 @@ class Window(Adw.ApplicationWindow):
         self._schedule = schedule
         self.summary_label.set_label(_summary(schedule))
         self.time_box.set_visible(schedule.is_dynamic)
-        self.transition_row.set_visible(schedule.is_dynamic)
         self.style_toggle.set_visible(schedule.kind == metadata.APPEARANCE)
         self.notice.set_title({
             metadata.EVEN: _('This file has no schedule, so its images are spread evenly '
@@ -275,18 +296,24 @@ class Window(Adw.ApplicationWindow):
         }.get(schedule.kind, ''))
         self.notice.set_revealed(schedule.kind in (metadata.EVEN, metadata.SINGLE))
         if schedule.is_dynamic:
-            self._entries = slideshow.day_entries(schedule)
+            self._entries = day.day_entries(schedule)
+            self._twelve_hours = self._uses_twelve_hours()
             now = time.localtime()
             self.time_scale.set_value(now.tm_hour * 60 + now.tm_min)
         dark = Adw.StyleManager.get_default().get_dark()
         self.style_toggle.set_active_name('dark' if dark else 'light')
         self._update_time()
 
+    def _uses_twelve_hours(self):
+        setting = self._portal.setting('org.gnome.desktop.interface', 'clock-format', None)
+        if setting:
+            return setting == '12h'
+        return any(code in locale.nl_langinfo(locale.T_FMT) for code in ('%r', '%I', '%l', '%p'))
+
     def _update_time(self):
         minutes = int(self.time_scale.get_value())
         moment = GLib.DateTime.new_local(2000, 1, 1, minutes // 60, minutes % 60, 0)
-        twelve = self._interface.get_string('clock-format') == '12h'
-        text = moment.format('%-I:%M %p' if twelve else '%H:%M')
+        text = moment.format('%-I:%M %p' if self._twelve_hours else '%H:%M')
         self.time_label.set_label(text)
         self.time_scale.update_property([Gtk.AccessibleProperty.VALUE_TEXT], [text])
 
@@ -294,7 +321,7 @@ class Window(Adw.ApplicationWindow):
         if not self._schedule or not self._previews:
             return
         if self._schedule.is_dynamic:
-            wanted = slideshow.image_at(self._entries, self.time_scale.get_value() * 60)
+            wanted = day.image_at(self._entries, self.time_scale.get_value() * 60)
         elif self._schedule.kind == metadata.APPEARANCE:
             dark = self.style_toggle.get_active_name() == 'dark'
             wanted = self._schedule.dark if dark else self._schedule.light
@@ -387,18 +414,21 @@ class Window(Adw.ApplicationWindow):
             earlier = [w for w in library.wallpapers() if w.source == source]
             item = library.add(
                 self._convert_folder, self.preview_page.get_title(), source,
-                metadata.Schedule.from_dict(event['schedule']), event['images'],
-                _TRANSITIONS[self.transition_row.get_selected()])
+                metadata.Schedule.from_dict(event['schedule']), event['images'])
         except OSError:
             self._end_conversion()
             self._show_error('write')
             return
         self._convert_folder = None  # now part of the library
         self._end_conversion()
-        if self._apply(item):
-            for old in earlier:  # replaced by the new conversion
+
+        def replace_earlier():
+            for old in earlier:
                 self._deleting.pop(old.id, None)
                 old.delete()
+            self._show_library()
+
+        self._apply(item, replace_earlier)
         self._show_library()
         self.navigation.pop()
 

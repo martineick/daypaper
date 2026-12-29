@@ -36,6 +36,11 @@ class Schedule:
         """Whether the wallpaper changes during the day."""
         return self.kind in (CLOCK, SOLAR, EVEN)
 
+    @property
+    def changes(self):
+        """Whether the desktop picture has to be changed now and then."""
+        return self.kind != SINGLE
+
     def to_dict(self):
         return asdict(self)
 

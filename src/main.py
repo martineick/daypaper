@@ -9,25 +9,21 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from . import wallpaper  # noqa: E402
-
 
 class Application(Adw.Application):
     def __init__(self, application_id, version):
         super().__init__(application_id=application_id,
                          flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self._version = version
-        self.add_main_option('refresh', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
-                             _('Update the schedule of the current wallpaper and exit'), None)
+        # Handled by the launcher, and listed here for --help.
+        self.add_main_option('background', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             _('Change the wallpaper through the day, without a window'), None)
         self.add_main_option('version', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              _('Show the version and exit'), None)
 
     def do_handle_local_options(self, options):
         if options.contains('version'):
             print(self._version)
-            return 0
-        if options.contains('refresh'):
-            wallpaper.refresh()
             return 0
         return -1
 
@@ -66,5 +62,7 @@ class Application(Adw.Application):
             version=self._version,
             developer_name='Martin Eick',
             license_type=Gtk.License.GPL_3_0,
+            website='https://github.com/martineick/daypaper',
+            issue_url='https://github.com/martineick/daypaper/issues',
             comments=_('Use dynamic wallpapers from macOS on your desktop'))
         dialog.present(self.get_active_window())

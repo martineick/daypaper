@@ -1,13 +1,13 @@
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
 import unittest
-import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -15,7 +15,7 @@ _DATA = tempfile.TemporaryDirectory()
 os.environ['XDG_DATA_HOME'] = _DATA.name
 sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
 
-from daypaper import convert, library, metadata, slideshow, solar  # noqa: E402
+from daypaper import convert, day, library, metadata, solar  # noqa: E402
 from daypaper.heif import HeifError, HeifFile  # noqa: E402
 
 from fixtures import make_heic, xmp  # noqa: E402
@@ -41,21 +41,6 @@ class TimeZone:
         else:
             os.environ['TZ'] = self.old
         time.tzset()
-
-
-def shown(xml, when):
-    """Follow slideshow XML the way GNOME does; return the image at `when`."""
-    root = ET.fromstring(xml.encode())
-    parts = [int(root.find('starttime')[i].text) for i in range(6)]
-    start = time.mktime((*parts, 0, 0, -1))
-    slides = [s for s in root if s.tag != 'starttime']
-    total = sum(float(s.find('duration').text) for s in slides)
-    position = (when - start) % total
-    for slide in slides:
-        duration = float(slide.find('duration').text)
-        if position < duration:
-            return (slide.find('file') if slide.tag == 'static' else slide.find('from')).text
-        position -= duration
 
 
 class Metadata(unittest.TestCase):
@@ -113,50 +98,60 @@ class Solar(unittest.TestCase):
         entries = [[s['a'], s['z'], s['i']] for s in SOLAR['si']]
         lengths = {}
         for month in (6, 12):
-            day = solar.day_entries(entries, 59.92, 10.75,
-                                    datetime(2026, month, 21, tzinfo=ZoneInfo('Europe/Oslo')))
-            self.assertEqual(slideshow.image_at(day, 12 * 3600 + 1800), 2)
-            self.assertEqual(slideshow.image_at(day, 1800), 0)
-            night = sum(duration for kind, duration, image, *_ in
-                        slideshow.slides(day, slideshow.INSTANT) if image == 0)
-            lengths[month] = night
+            entries_today = solar.day_entries(entries, 59.92, 10.75,
+                                              datetime(2026, month, 21, tzinfo=ZoneInfo('Europe/Oslo')))
+            self.assertEqual(day.image_at(entries_today, 12 * 3600 + 1800), 2)
+            self.assertEqual(day.image_at(entries_today, 1800), 0)
+            lengths[month] = sum(day.image_at(entries_today, minute * 60) == 0
+                                 for minute in range(24 * 60))
         self.assertLess(lengths[6], lengths[12])
 
 
-class Slideshow(unittest.TestCase):
-    paths = {0: '/a&b/0.jpg', 1: '/a&b/1.jpg', 2: '/a&b/2.jpg'}
-
-    def test_lasts_exactly_a_day(self):
-        cases = [[[0, 2], [21600, 0], [43200, 1]], [[100, 0], [200, 1]], [[5, 1]],
-                 [[3600 * h, h] for h in range(24)]]
-        for entries in cases:
-            for transition in ('instant', 'short', 'continuous'):
-                slides = slideshow.slides(entries, transition)
-                self.assertEqual(sum(s[1] for s in slides), 86400)
-                self.assertTrue(all(s[1] > 0 for s in slides))
+class Day(unittest.TestCase):
+    clock = metadata.read_schedule(xmp('h24', CLOCK), 3)
 
     def test_merge(self):
-        self.assertEqual(slideshow.merge([[9, 1], [0, 0], [5, 0]]), [[9, 1], [0, 0]][::-1])
-        self.assertEqual(slideshow.merge([[0, 0], [5, 1], [9, 0]]), [[5, 1], [9, 0]])
+        self.assertEqual(day.merge([[9, 1], [0, 0], [5, 0]]), [[0, 0], [9, 1]])
+        self.assertEqual(day.merge([[0, 0], [5, 1], [9, 0]]), [[5, 1], [9, 0]])
 
-    def test_right_image_all_year(self):
-        entries = [[0, 2], [21600, 0], [43200, 1]]
-        with TimeZone('Europe/Oslo'):
-            # Ordinary days, and both days the clocks change, after the change.
-            for date in ((2026, 1, 15), (2026, 7, 1), (2026, 3, 29), (2026, 10, 25)):
-                now = time.mktime((*date, 4, 5, 0, 0, 0, -1))
-                for transition in ('instant', 'short'):
-                    xml = slideshow.render(entries, transition, self.paths, now)
-                    for hour, image in ((5, 2), (6, 0), (11, 0), (12, 1), (20, 1)):
-                        when = time.mktime((*date, hour, 1, 0, 0, 0, -1))
-                        self.assertEqual(shown(xml, when), self.paths[image], (date, hour))
+    def test_through_the_day(self):
+        for hour, image in ((0, 2), (5, 2), (6, 0), (11, 0), (12, 1), (23, 1)):
+            self.assertEqual(day.image_now(self.clock, datetime(2026, 1, 15, hour)), image)
+        # Before the first entry, yesterday's last image is still showing.
+        late = metadata.Schedule(metadata.CLOCK, [[3600, 0], [7200, 1]])
+        self.assertEqual(day.image_now(late, datetime(2026, 1, 15, 0, 30)), 1)
 
-    def test_start_in_a_repeated_hour(self):
+    def test_follows_the_clock_when_it_changes(self):
         with TimeZone('Europe/Oslo'):
-            for minute in range(0, 24 * 60, 10):
-                now = time.mktime((2026, 10, 25, 0, minute, 0, 0, 0, -1))
-                start = slideshow.start_epoch(9000, now)
-                self.assertEqual(time.mktime(time.localtime(start)[:8] + (-1,)), start)
+            for date in ((2026, 3, 29), (2026, 10, 25)):
+                start = datetime(*date).timestamp()
+                for minute in range(0, 23 * 60, 10):
+                    now = datetime.fromtimestamp(start + minute * 60)
+                    expected = 2 if now.hour < 6 else 0 if now.hour < 12 else 1
+                    self.assertEqual(day.image_now(self.clock, now), expected, now)
+
+    def test_follows_the_sun_when_the_clock_changes(self):
+        schedule = metadata.read_schedule(xmp('solar', SOLAR), 4)
+        with TimeZone('Europe/Oslo'), \
+                mock.patch.object(solar, 'coordinates', return_value=(59.92, 10.75)):
+            for date in ((2026, 3, 29), (2026, 10, 25)):
+                noon = datetime(*date, 12, 30)
+                self.assertEqual(day.image_now(schedule, noon), 2)
+                self.assertEqual(day.image_now(schedule, noon - timedelta(hours=12)), 0)
+
+    def test_new_time_zone(self):
+        moment = datetime(2026, 1, 15, 11, 30, tzinfo=timezone.utc).timestamp()
+        for zone, image in (('Europe/London', 0), ('Europe/Oslo', 1), ('America/New_York', 0),
+                            ('America/Los_Angeles', 2)):
+            with TimeZone(zone):
+                self.assertEqual(
+                    day.image_now(self.clock, datetime.fromtimestamp(moment)), image, zone)
+
+    def test_light_and_dark(self):
+        schedule = metadata.read_schedule(xmp('apr', {'l': 1, 'd': 0}), 2)
+        self.assertEqual(day.image_now(schedule), 1)
+        self.assertEqual(day.image_now(schedule, dark=True), 0)
+        self.assertEqual(day.image_now(metadata.Schedule(metadata.SINGLE), dark=True), 0)
 
 
 class Files(unittest.TestCase):
@@ -205,28 +200,29 @@ class Files(unittest.TestCase):
         self.assertEqual(events[-1]['event'], 'done')
         wallpaper = library.add(
             folder, 'Æ <test> & co', ['x.heic', 1],
-            metadata.Schedule.from_dict(events[-1]['schedule']), events[-1]['images'], 'short')
+            metadata.Schedule.from_dict(events[-1]['schedule']), events[-1]['images'])
         from PIL import Image
         with Image.open(wallpaper.image_path(0)) as image:
             self.assertEqual(image.size, (160, 90))
         self.assertEqual([w.id for w in library.wallpapers()], [wallpaper.id])
-        self.assertFalse(library.wallpapers()[0].refresh())
-        # A new schedule needs a new path, switched to while both files exist.
-        previous, switched = wallpaper.slideshow_path, []
-        wallpaper.transition = 'instant'
-        self.assertTrue(wallpaper.refresh(
-            lambda w: switched.append(os.path.exists(previous) and w.slideshow_path)))
-        self.assertEqual(switched, [wallpaper.slideshow_path])
-        self.assertNotEqual(wallpaper.slideshow_path, previous)
-        self.assertFalse(os.path.exists(previous))
-        self.assertEqual(library.wallpapers()[0].slideshow_path, wallpaper.slideshow_path)
-        with open(wallpaper._properties_path, encoding='utf-8') as file:
-            self.assertIn(wallpaper.slideshow_path, file.read())
-        ET.parse(wallpaper.slideshow_path)
-        ET.parse(wallpaper._properties_path)
+        self.assertEqual(library.find(wallpaper.id), wallpaper)
+        self.assertEqual(wallpaper.path_now(datetime(2026, 1, 1, 13)), wallpaper.image_path(1))
         wallpaper.delete()
         self.assertEqual(library.wallpapers(), [])
-        self.assertEqual(os.listdir(library._properties_folder()), [])
+        self.assertIsNone(library.find(wallpaper.id))
+        self.assertIsNone(library.find(''))
+
+    def test_loads_files_from_version_1_0(self):
+        folder = os.path.join(library._root(), 'old')
+        os.makedirs(folder)
+        self.addCleanup(shutil.rmtree, folder)
+        with open(os.path.join(folder, 'info.json'), 'w', encoding='utf-8') as file:
+            json.dump({'name': 'Old', 'source': ['old.heic', 1],
+                       'schedule': Day.clock.to_dict(),
+                       'images': {'0': '01.jpg', '1': '02.jpg', '2': '03.jpg'},
+                       'transition': 'short', 'signature': '[]',
+                       'slideshow': 'wallpaper-0.xml'}, file)
+        self.assertEqual(library.find('old').images[2], '03.jpg')
 
     def test_disk_full(self):
         self.make(self.colours)

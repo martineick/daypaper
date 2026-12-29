@@ -3,10 +3,13 @@
   <schema id="io.github.martineick.daypaper" path="/io.github.martineick.daypaper/">
     <key name="window-width" type="i"><default>680</default></key>
     <key name="window-height" type="i"><default>740</default></key>
-    <key name="transition" type="u">
-      <range min="0" max="2"/>
-      <default>1</default>
-      <summary>Transition: 0 instant, 1 short fade, 2 continuous</summary>
+    <key name="current" type="s">
+      <default>''</default>
+      <summary>The wallpaper in use, as its folder name</summary>
+    </key>
+    <key name="shown" type="s">
+      <default>''</default>
+      <summary>The picture last given to the desktop</summary>
     </key>
     <key name="image-size" type="u">
       <range min="0" max="1"/>

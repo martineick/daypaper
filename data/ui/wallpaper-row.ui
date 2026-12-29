@@ -38,6 +38,14 @@
       </object>
     </child>
     <child type="suffix">
+      <object class="GtkButton" id="stop_button">
+        <property name="icon-name">media-playback-stop-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Stop Changing Wallpaper</property>
+        <property name="valign">center</property>
+        <style><class name="flat"/></style>
+      </object>
+    </child>
+    <child type="suffix">
       <object class="GtkButton" id="delete_button">
         <property name="icon-name">user-trash-symbolic</property>
         <property name="tooltip-text" translatable="yes">Delete</property>

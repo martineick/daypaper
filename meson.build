@@ -22,9 +22,9 @@ configure_file(input: 'src/daypaper.in', output: 'daypaper', configuration: conf
   install: true, install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 
 sources = files(
-  'src/__init__.py', 'src/convert.py', 'src/heif.py', 'src/library.py', 'src/main.py',
-  'src/metadata.py', 'src/slideshow.py', 'src/solar.py', 'src/wallpaper.py',
-  'src/window.py', 'src/worker.py')
+  'src/__init__.py', 'src/background.py', 'src/convert.py', 'src/day.py', 'src/heif.py',
+  'src/library.py', 'src/main.py', 'src/metadata.py', 'src/portal.py', 'src/solar.py',
+  'src/wallpaper.py', 'src/window.py', 'src/worker.py')
 install_data(sources, install_dir: pkgdatadir / 'daypaper')
 
 gnome.compile_resources(app_id, 'data' / app_id + '.gresource.xml',
@@ -40,11 +40,10 @@ install_data('data/icons' / app_id + '.svg',
 install_data('data/icons' / app_id + '-symbolic.svg',
   install_dir: datadir / 'icons/hicolor/symbolic/apps')
 
-# Units go beside the rest of the data for a home install, where systemd looks too.
-unitdir = prefix.startswith('/usr') ? prefix / 'lib/systemd/user' : prefix / datadir / 'systemd/user'
-configure_file(input: 'data/daypaper-refresh.service.in', output: 'daypaper-refresh.service',
-  configuration: config, install: true, install_dir: unitdir)
-install_data('data/daypaper-refresh.timer', install_dir: unitdir)
+# Lets the window start the background process outside its own lifetime.
+configure_file(input: 'data' / app_id + '.Background.service.in',
+  output: app_id + '.Background.service', configuration: config,
+  install: true, install_dir: datadir / 'dbus-1' / 'services')
 
 gnome.post_install(glib_compile_schemas: true, gtk_update_icon_cache: true,
   update_desktop_database: true)
