@@ -2,6 +2,11 @@
   <img src="data/icons/io.github.martineick.daypaper.svg" width="128" height="128" alt="Daypaper logo">
   <h1>Daypaper</h1>
   <p>Use dynamic wallpapers from macOS on Linux.</p>
+  <p>
+    <a href="https://github.com/martineick/daypaper/releases/latest/download/daypaper.flatpak"><img src="docs/download.svg" width="240" height="56" alt="Download Flatpak"></a>
+    <br>
+    <sub>For Intel and AMD computers · <a href="#install">How to install</a></sub>
+  </p>
 </div>
 
 Open a HEIC wallpaper, preview it at any time of day, and set it as a wallpaper
@@ -29,16 +34,33 @@ tested there yet. On desktops without the portal, Daypaper can't set wallpapers.
 
 ## Install
 
+1. [Download Daypaper](https://github.com/martineick/daypaper/releases/latest/download/daypaper.flatpak).
+2. Open the downloaded file. Your software app, such as GNOME Software or
+   Discover, shows Daypaper with an **Install** button.
+3. Open Daypaper from your app menu.
+
+If the file doesn't open, install it from a terminal instead:
+
+    flatpak install --user ~/Downloads/daypaper.flatpak
+
+You need Flatpak, which most distributions include. If yours doesn't, see
+[flatpak.org/setup](https://flatpak.org/setup/). The first install also downloads
+the GNOME runtime from Flathub, which can take a few minutes. HEIC support is
+included.
+
+Daypaper doesn't update itself yet. To update, download and open the new version
+from the [releases page](https://github.com/martineick/daypaper/releases).
+
+## Build it yourself
+
 ### Flatpak
 
-Build and install it with `flatpak-builder`:
+This should also work on ARM computers, though it hasn't been tested there:
 
     git clone https://github.com/martineick/daypaper.git
     cd daypaper
     flatpak-builder --user --install --install-deps-from=flathub --force-clean \
       build-flatpak build-aux/flatpak/io.github.martineick.daypaper.yml
-
-HEIC support is included.
 
 ### From source
 
