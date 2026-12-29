@@ -4,6 +4,12 @@
   <menu id="main_menu">
     <section>
       <item>
+        <attribute name="label" translatable="yes">_Find Wallpapers</attribute>
+        <attribute name="action">win.find</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
         <attribute name="label" translatable="yes">_Preferences</attribute>
         <attribute name="action">app.preferences</attribute>
       </item>
@@ -84,15 +90,30 @@
                                 <property name="title" translatable="yes">Add a Dynamic Wallpaper</property>
                                 <property name="description" translatable="yes">Open or drop a HEIC wallpaper from macOS to use it on your desktop</property>
                                 <property name="child">
-                                  <object class="GtkButton">
-                                    <property name="label" translatable="yes">_Open Wallpaper…</property>
-                                    <property name="use-underline">True</property>
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <property name="spacing">12</property>
                                     <property name="halign">center</property>
-                                    <property name="action-name">win.open</property>
-                                    <style>
-                                      <class name="pill"/>
-                                      <class name="suggested-action"/>
-                                    </style>
+                                    <child>
+                                      <object class="GtkButton">
+                                        <property name="label" translatable="yes">_Open Wallpaper…</property>
+                                        <property name="use-underline">True</property>
+                                        <property name="action-name">win.open</property>
+                                        <style>
+                                          <class name="pill"/>
+                                          <class name="suggested-action"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton">
+                                        <property name="label" translatable="yes">_Find Wallpapers</property>
+                                        <property name="use-underline">True</property>
+                                        <property name="tooltip-text" translatable="yes">Open dynamicwallpaper.club in your browser</property>
+                                        <property name="action-name">win.find</property>
+                                        <style><class name="pill"/></style>
+                                      </object>
+                                    </child>
                                   </object>
                                 </property>
                               </object>

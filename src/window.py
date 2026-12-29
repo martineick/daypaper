@@ -15,6 +15,7 @@ from .mix import Mix
 from .worker import Worker
 
 _RESOURCES = '/io/github/martineick/daypaper'
+_FIND_URL = 'https://www.dynamicwallpaper.club/'
 _PLAY_TIME = 12000  # milliseconds for a whole day
 _HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
 
@@ -153,9 +154,10 @@ class Window(Adw.ApplicationWindow):
             follow_enable_animations_setting=False)
         self._player.connect('notify::state', self._on_player_state)
 
-        action = Gio.SimpleAction.new('open', None)
-        action.connect('activate', self._on_open)
-        self.add_action(action)
+        for name, callback in (('open', self._on_open), ('find', self._on_find)):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect('activate', callback)
+            self.add_action(action)
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect('drop', self._on_drop)
@@ -260,6 +262,15 @@ class Window(Adw.ApplicationWindow):
         filters.append(images)
         dialog = Gtk.FileDialog(title=_('Open Wallpaper'), filters=filters, modal=True)
         dialog.open(self, None, self._on_open_finished)
+
+    def _on_find(self, *_args):
+        def on_launched(launcher, result):
+            try:
+                launcher.launch_finish(result)
+            except GLib.Error as error:
+                if not error.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED):
+                    self._toast(_('Couldn’t open your browser'))
+        Gtk.UriLauncher.new(_FIND_URL).launch(self, None, on_launched)
 
     def _on_open_finished(self, dialog, result):
         try:
