@@ -23,7 +23,7 @@ configure_file(input: 'src/daypaper.in', output: 'daypaper', configuration: conf
 
 sources = files(
   'src/__init__.py', 'src/background.py', 'src/blend.py', 'src/convert.py', 'src/day.py', 'src/heif.py',
-  'src/kde.py', 'src/library.py', 'src/main.py', 'src/metadata.py', 'src/portal.py',
+  'src/kde.py', 'src/library.py', 'src/main.py', 'src/metadata.py', 'src/mix.py', 'src/portal.py',
   'src/preferences.py', 'src/solar.py', 'src/wallpaper.py', 'src/window.py', 'src/worker.py')
 install_data(sources, install_dir: pkgdatadir / 'daypaper')
 

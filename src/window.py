@@ -11,9 +11,11 @@ from gettext import ngettext
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import day, library, metadata, portal, preferences, solar, wallpaper
+from .mix import Mix
 from .worker import Worker
 
 _RESOURCES = '/io/github/martineick/daypaper'
+_PLAY_TIME = 12000  # milliseconds for a whole day
 _HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
 
 
@@ -106,6 +108,7 @@ class Window(Adw.ApplicationWindow):
     picture_clamp = Gtk.Template.Child()
     picture = Gtk.Template.Child()
     time_box = Gtk.Template.Child()
+    play_button = Gtk.Template.Child()
     time_label = Gtk.Template.Child()
     time_scale = Gtk.Template.Child()
     style_toggle = Gtk.Template.Child()
@@ -129,6 +132,7 @@ class Window(Adw.ApplicationWindow):
         self._convert_folder = None
         self._deleting = {}
         self._narrow = False
+        self._play_start = 0
 
         app_id = self.get_application().get_application_id()
         self._settings = Gio.Settings.new(app_id)
@@ -141,6 +145,13 @@ class Window(Adw.ApplicationWindow):
         self._settings.bind('window-height', self, 'default-height', Gio.SettingsBindFlags.DEFAULT)
         self._settings.bind('image-size', self.size_row, 'selected',
                             Gio.SettingsBindFlags.DEFAULT)
+
+        self._player = Adw.TimedAnimation(
+            widget=self.time_scale, value_from=0, value_to=1440, duration=_PLAY_TIME,
+            easing=Adw.Easing.LINEAR, target=Adw.CallbackAnimationTarget.new(self._on_playing),
+            # Not decoration: it is what the button is for.
+            follow_enable_animations_setting=False)
+        self._player.connect('notify::state', self._on_player_state)
 
         action = Gio.SimpleAction.new('open', None)
         action.connect('activate', self._on_open)
@@ -285,6 +296,7 @@ class Window(Adw.ApplicationWindow):
             ['preview', file.get_path(), self._preview_folder], self._on_preview_event)
 
     def _close_preview(self):
+        self._player.pause()
         if self._preview_worker:
             self._preview_worker.cancel()
             self._preview_worker = None
@@ -357,13 +369,21 @@ class Window(Adw.ApplicationWindow):
         moment = GLib.DateTime.new_local(2000, 1, 1, minutes // 60, minutes % 60, 0)
         text = moment.format('%-I:%M %p' if self._twelve_hours else '%H:%M')
         self.time_label.set_label(text)
-        self.time_scale.update_property([Gtk.AccessibleProperty.VALUE_TEXT], [text])
+        if not self._is_playing():  # or a screen reader would read out every step
+            self.time_scale.update_property([Gtk.AccessibleProperty.VALUE_TEXT], [text])
 
     def _update_picture(self):
         if not self._schedule or not self._previews:
             return
         if self._schedule.is_dynamic:
-            wanted = day.image_at(self._entries, self.time_scale.get_value() * 60)
+            seconds = self.time_scale.get_value() * 60
+            wanted, following, fraction = day.mix_at(self._entries, seconds)
+            if (fraction and self._schedule.kind != metadata.EVEN
+                    and self._settings.get_boolean('blend')
+                    and wanted in self._previews and following in self._previews):
+                self.picture.set_paintable(
+                    Mix(self._previews[wanted], self._previews[following], fraction))
+                return
         elif self._schedule.kind == metadata.APPEARANCE:
             dark = self.style_toggle.get_active_name() == 'dark'
             wanted = self._schedule.dark if dark else self._schedule.light
@@ -377,6 +397,36 @@ class Window(Adw.ApplicationWindow):
     def on_time_changed(self, _scale):
         self._update_time()
         self._update_picture()
+
+    # Playing the day
+
+    def _is_playing(self):
+        return self._player.get_state() == Adw.AnimationState.PLAYING
+
+    @Gtk.Template.Callback()
+    def on_play_clicked(self, _button):
+        if self._is_playing():
+            self._player.pause()
+        else:
+            self._play_start = self.time_scale.get_value()
+            self._player.reset()
+            self._player.play()
+
+    def _on_playing(self, minutes):
+        # Resetting reports 0, which leaves the slider where it is.
+        self.time_scale.set_value((self._play_start + minutes) % 1440)
+
+    def _on_player_state(self, *_args):
+        playing = self._is_playing()
+        self.play_button.set_icon_name(
+            'media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
+        self.play_button.set_tooltip_text(_('Pause') if playing else _('Play the Whole Day'))
+        self._update_time()
+
+    @Gtk.Template.Callback()
+    def on_time_dragged(self, *_args):
+        self._player.pause()
+        return Gdk.EVENT_PROPAGATE
 
     @Gtk.Template.Callback()
     def on_style_changed(self, *_args):
@@ -406,6 +456,7 @@ class Window(Adw.ApplicationWindow):
 
     @Gtk.Template.Callback()
     def on_set_clicked(self, _button):
+        self._player.pause()
         # Decoding twice at once would only slow both down.
         if self._preview_worker:
             self._preview_worker.cancel()
