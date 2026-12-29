@@ -58,8 +58,12 @@ the GNOME runtime from Flathub, which can take a few minutes. HEIC support is
 included.
 
 Daypaper then updates together with your other Flatpak apps, through your software app
-or `flatpak update`. If you have version 1.2 or older, install the new file once to
-start getting updates.
+or `flatpak update`. If you have version 1.2 or older, uninstall it once and
+install the new file to start getting updates. Choose to keep the app's data, and your
+wallpapers will still be there. In a terminal:
+
+    flatpak uninstall --user io.github.martineick.daypaper
+    flatpak install --user ~/Downloads/daypaper.flatpak
 
 ## Build it yourself
 
