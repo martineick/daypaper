@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="data/icons/io.github.daypaper.Daypaper.svg" width="128" height="128" alt="Daypaper logo">
+  <img src="data/icons/io.github.martineick.daypaper.svg" width="128" height="128" alt="Daypaper logo">
   <h1>Daypaper</h1>
   <p>Use dynamic wallpapers from macOS on GNOME.</p>
 </div>

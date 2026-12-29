@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.daypaper.Daypaper</id>
+  <id>io.github.martineick.daypaper</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Daypaper</name>
   <summary>Use dynamic wallpapers from macOS</summary>
-  <developer id="io.github.daypaper"><name>Martin Eick</name></developer>
+  <developer id="io.github.martineick"><name>Martin Eick</name></developer>
   <description>
     <p>Daypaper turns dynamic HEIC wallpapers from macOS into wallpapers that change through the day on GNOME.</p>
     <ul>
@@ -14,7 +14,7 @@
       <li>Keep converted wallpapers and switch between them</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.daypaper.Daypaper.desktop</launchable>
+  <launchable type="desktop-id">io.github.martineick.daypaper.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <releases>
     <release version="1.0" date="2026-12-28"/>

@@ -20,7 +20,7 @@ Run a single test, after `meson compile -C build` has created the `package` syml
 - The tests in `Files` that build HEIC files are skipped if libheif has no HEVC encoder, so check for skips before relying on a pass. `window.py`, `wallpaper.py`, `worker.py` and `main.py` have no automated tests.
 - No linter is configured.
 
-New Python modules must be added to `sources` in `meson.build`, UI files to `data/io.github.daypaper.Daypaper.gresource.xml`, and files with translatable strings to `po/POTFILES`.
+New Python modules must be added to `sources` in `meson.build`, UI files to `data/io.github.martineick.daypaper.gresource.xml`, and files with translatable strings to `po/POTFILES`.
 
 ## Architecture
 

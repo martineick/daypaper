@@ -1,6 +1,6 @@
 project('daypaper', version: '1.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.0')
 
-app_id = 'io.github.daypaper.Daypaper'
+app_id = 'io.github.martineick.daypaper'
 prefix = get_option('prefix')
 datadir = get_option('datadir')
 pkgdatadir = datadir / 'daypaper'

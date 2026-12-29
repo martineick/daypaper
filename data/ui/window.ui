@@ -55,7 +55,7 @@
                             <property name="name">empty</property>
                             <property name="child">
                               <object class="AdwStatusPage">
-                                <property name="icon-name">io.github.daypaper.Daypaper-symbolic</property>
+                                <property name="icon-name">io.github.martineick.daypaper-symbolic</property>
                                 <property name="title" translatable="yes">Add a Dynamic Wallpaper</property>
                                 <property name="description" translatable="yes">Open or drop a HEIC wallpaper from macOS to use it on your desktop</property>
                                 <property name="child">

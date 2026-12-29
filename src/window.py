@@ -12,7 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from . import library, metadata, slideshow, wallpaper
 from .worker import Worker
 
-_RESOURCES = '/io/github/daypaper/Daypaper'
+_RESOURCES = '/io.github.martineick.daypaper'
 _TRANSITIONS = [slideshow.INSTANT, slideshow.SHORT, slideshow.CONTINUOUS]
 _HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
 
