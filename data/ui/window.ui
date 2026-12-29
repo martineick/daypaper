@@ -17,6 +17,27 @@
     <property name="title">Daypaper</property>
     <property name="width-request">360</property>
     <property name="height-request">360</property>
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>max-width: 540px</condition>
+        <signal name="apply" handler="on_narrow"/>
+        <signal name="unapply" handler="on_wide"/>
+      </object>
+    </child>
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>min-width: 860px and min-height: 800px</condition>
+        <setter object="picture_clamp" property="maximum-size">820</setter>
+        <setter object="picture_clamp" property="tightening-threshold">820</setter>
+      </object>
+    </child>
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>min-width: 1040px and min-height: 900px</condition>
+        <setter object="picture_clamp" property="maximum-size">1000</setter>
+        <setter object="picture_clamp" property="tightening-threshold">1000</setter>
+      </object>
+    </child>
     <property name="content">
       <object class="AdwToastOverlay" id="toasts">
         <property name="child">
@@ -160,17 +181,18 @@
                   <object class="GtkScrolledWindow">
                     <property name="hscrollbar-policy">never</property>
                     <property name="child">
-                      <object class="AdwClamp">
-                        <property name="maximum-size">640</property>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">12</property>
                         <property name="margin-top">12</property>
                         <property name="margin-bottom">24</property>
                         <property name="margin-start">12</property>
                         <property name="margin-end">12</property>
-                        <property name="child">
-                          <object class="GtkBox">
-                            <property name="orientation">vertical</property>
-                            <property name="spacing">12</property>
-                            <child>
+                        <child>
+                          <object class="AdwClamp" id="picture_clamp">
+                            <property name="maximum-size">640</property>
+                            <property name="tightening-threshold">640</property>
+                            <property name="child">
                               <object class="GtkAspectFrame">
                                 <property name="ratio">1.7778</property>
                                 <property name="obey-child">False</property>
@@ -186,82 +208,94 @@
                                   </object>
                                 </property>
                               </object>
-                            </child>
-                            <child>
-                              <object class="GtkBox" id="time_box">
-                                <property name="spacing">6</property>
-                                <child>
-                                  <object class="GtkScale" id="time_scale">
-                                    <property name="hexpand">True</property>
-                                    <property name="adjustment">
-                                      <object class="GtkAdjustment">
-                                        <property name="upper">1439</property>
-                                        <property name="step-increment">15</property>
-                                        <property name="page-increment">60</property>
-                                      </object>
-                                    </property>
-                                    <signal name="value-changed" handler="on_time_changed"/>
-                                    <accessibility>
-                                      <property name="label" translatable="yes">Time of day</property>
-                                    </accessibility>
-                                  </object>
-                                </child>
-                                <child>
-                                  <object class="GtkLabel" id="time_label">
-                                    <property name="width-chars">8</property>
-                                    <property name="xalign">1</property>
-                                    <style><class name="numeric"/></style>
-                                  </object>
-                                </child>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="AdwToggleGroup" id="style_toggle">
-                                <property name="halign">center</property>
-                                <signal name="notify::active-name" handler="on_style_changed"/>
-                                <child>
-                                  <object class="AdwToggle">
-                                    <property name="name">light</property>
-                                    <property name="label" translatable="yes">Light</property>
-                                  </object>
-                                </child>
-                                <child>
-                                  <object class="AdwToggle">
-                                    <property name="name">dark</property>
-                                    <property name="label" translatable="yes">Dark</property>
-                                  </object>
-                                </child>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkLabel" id="summary_label">
-                                <property name="wrap">True</property>
-                                <property name="justify">center</property>
-                                <style><class name="dimmed"/></style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="AdwPreferencesGroup" id="options_group">
-                                <property name="margin-top">12</property>
-                                <child>
-                                  <object class="AdwComboRow" id="size_row">
-                                    <property name="title" translatable="yes">_Image Size</property>
-                                    <property name="use-underline">True</property>
-                                    <property name="subtitle" translatable="yes">Original images take more disk space</property>
-                                    <property name="model">
-                                      <object class="GtkStringList">
-                                        <items>
-                                          <item translatable="yes">Display</item>
-                                          <item translatable="yes">Original</item>
-                                        </items>
-                                      </object>
-                                    </property>
-                                  </object>
-                                </child>
-                              </object>
-                            </child>
+                            </property>
                           </object>
-                        </property>
+                        </child>
+                        <child>
+                          <object class="AdwClamp">
+                            <property name="maximum-size">640</property>
+                            <property name="tightening-threshold">640</property>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <property name="spacing">12</property>
+                                <child>
+                                  <object class="GtkBox" id="time_box">
+                                    <property name="spacing">6</property>
+                                    <child>
+                                      <object class="GtkScale" id="time_scale">
+                                        <property name="hexpand">True</property>
+                                        <property name="adjustment">
+                                          <object class="GtkAdjustment">
+                                            <property name="upper">1439</property>
+                                            <property name="step-increment">15</property>
+                                            <property name="page-increment">60</property>
+                                          </object>
+                                        </property>
+                                        <signal name="value-changed" handler="on_time_changed"/>
+                                        <accessibility>
+                                          <property name="label" translatable="yes">Time of day</property>
+                                        </accessibility>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel" id="time_label">
+                                        <property name="width-chars">8</property>
+                                        <property name="xalign">1</property>
+                                        <style><class name="numeric"/></style>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwToggleGroup" id="style_toggle">
+                                    <property name="halign">center</property>
+                                    <signal name="notify::active-name" handler="on_style_changed"/>
+                                    <child>
+                                      <object class="AdwToggle">
+                                        <property name="name">light</property>
+                                        <property name="label" translatable="yes">Light</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwToggle">
+                                        <property name="name">dark</property>
+                                        <property name="label" translatable="yes">Dark</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="summary_label">
+                                    <property name="wrap">True</property>
+                                    <property name="justify">center</property>
+                                    <style><class name="dimmed"/></style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwPreferencesGroup" id="options_group">
+                                    <property name="margin-top">12</property>
+                                    <child>
+                                      <object class="AdwComboRow" id="size_row">
+                                        <property name="title" translatable="yes">_Image Size</property>
+                                        <property name="use-underline">True</property>
+                                        <property name="subtitle" translatable="yes">Original images take more disk space</property>
+                                        <property name="model">
+                                          <object class="GtkStringList">
+                                            <items>
+                                              <item translatable="yes">Display</item>
+                                              <item translatable="yes">Original</item>
+                                            </items>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
                       </object>
                     </property>
                   </object>
@@ -302,6 +336,7 @@
                 <property name="child">
                   <object class="AdwClamp">
                     <property name="maximum-size">640</property>
+                    <property name="tightening-threshold">640</property>
                     <property name="child">
                       <object class="GtkBox">
                         <property name="spacing">12</property>

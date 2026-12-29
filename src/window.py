@@ -60,11 +60,14 @@ class WallpaperRow(Adw.ActionRow):
     __gtype_name__ = 'DaypaperWallpaperRow'
 
     thumbnail = Gtk.Template.Child()
-    active_icon = Gtk.Template.Child()
+    thumbnail_width = Gtk.Template.Child()
+    thumbnail_height = Gtk.Template.Child()
+    active_mark = Gtk.Template.Child()
+    active_label = Gtk.Template.Child()
     stop_button = Gtk.Template.Child()
     delete_button = Gtk.Template.Child()
 
-    def __init__(self, item, active):
+    def __init__(self, item, active, narrow):
         super().__init__()
         self.item = item
         self.set_title(GLib.markup_escape_text(item.name))
@@ -72,10 +75,18 @@ class WallpaperRow(Adw.ActionRow):
                           f'{GLib.format_size(item.disk_size)}')
         self.thumbnail.set_filename(item.thumbnail)
         self.set_active(active)
+        self.set_narrow(narrow)
 
     def set_active(self, active):
-        self.active_icon.set_visible(active)
+        self.active_mark.set_visible(active)
         self.stop_button.set_visible(active and self.item.schedule.changes)
+
+    def set_narrow(self, narrow):
+        width, height = (96, 54) if narrow else (160, 90)
+        self.thumbnail.set_size_request(width, height)
+        self.thumbnail_width.set_maximum_size(width)
+        self.thumbnail_height.set_maximum_size(height)
+        self.active_label.set_visible(not narrow)
 
 
 @Gtk.Template(resource_path=f'{_RESOURCES}/ui/window.ui')
@@ -91,6 +102,7 @@ class Window(Adw.ApplicationWindow):
     preview_stack = Gtk.Template.Child()
     error_status = Gtk.Template.Child()
     notice = Gtk.Template.Child()
+    picture_clamp = Gtk.Template.Child()
     picture = Gtk.Template.Child()
     time_box = Gtk.Template.Child()
     time_label = Gtk.Template.Child()
@@ -115,6 +127,7 @@ class Window(Adw.ApplicationWindow):
         self._convert_worker = None
         self._convert_folder = None
         self._deleting = {}
+        self._narrow = False
 
         app_id = self.get_application().get_application_id()
         self._settings = Gio.Settings.new(app_id)
@@ -137,13 +150,33 @@ class Window(Adw.ApplicationWindow):
         library.clean_up()
         self._show_library()
 
+    # Size
+
+    @Gtk.Template.Callback()
+    def on_narrow(self, *_args):
+        self._set_narrow(True)
+
+    @Gtk.Template.Callback()
+    def on_wide(self, *_args):
+        self._set_narrow(False)
+
+    def _set_narrow(self, narrow):
+        self._narrow = narrow
+        # GTK is in the middle of its layout here, and ignores new sizes until after.
+        GLib.idle_add(self._resize_rows, priority=GLib.PRIORITY_HIGH_IDLE)
+
+    def _resize_rows(self):
+        for row in self.library_list:
+            row.set_narrow(self._narrow)
+        return GLib.SOURCE_REMOVE
+
     # Library
 
     def _show_library(self):
         self.library_list.remove_all()
         items = [w for w in library.wallpapers() if w.id not in self._deleting]
         for item in items:
-            row = WallpaperRow(item, self._controller.is_active(item))
+            row = WallpaperRow(item, self._controller.is_active(item), self._narrow)
             row.connect('activated', self._on_row_activated)
             row.stop_button.connect('clicked', self._on_stop)
             row.delete_button.connect('clicked', self._on_delete, row)
