@@ -20,12 +20,19 @@ that changes through the day.
 
 ## Features
 
-- Preview how a wallpaper looks at any time of day.
+- Preview how a wallpaper looks at any time of day, or play the whole day.
+- Fade gently from one image to the next, over the last 15 minutes before a change.
 - Follow the clock, the sun, or light and dark style, just as the wallpaper was
   made to.
 - Keep converted wallpapers and switch between them.
 - Fits in on your desktop: an Adwaita look on GNOME, and your own colours, font and
   Breeze style on KDE Plasma.
+
+## Find wallpapers
+
+[Dynamic Wallpaper Club](https://www.dynamicwallpaper.club/) has many wallpapers made
+by its users. It isn't connected to Daypaper, and the wallpapers belong to the people
+who made them. HEIC wallpapers copied from a Mac work too.
 
 ## Supported desktops
 
@@ -99,8 +106,13 @@ Uninstall with `ninja -C build uninstall`.
 - Daypaper can't tell when you choose another wallpaper elsewhere. Press **Stop**
   next to the current wallpaper first, or it will be changed back at the next time
   of day.
+- Before a change, Daypaper mixes the two images and updates the picture once a
+  minute. Wallpapers that don't say when their images belong switch directly. You
+  can turn fading off in Preferences.
 - Wallpapers that follow the sun use the main city of your time zone as the
-  location. Your actual location is never requested.
+  location. In Preferences you can enter coordinates instead, or choose
+  **Automatic**. Only then does Daypaper ask your desktop for your location. It is
+  rounded to about 10 km and stays on your computer.
 
 Run the tests with `meson test -C build`.
 

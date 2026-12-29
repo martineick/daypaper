@@ -10,6 +10,7 @@
     <p>Daypaper turns dynamic HEIC wallpapers from macOS into wallpapers that change through the day on your desktop.</p>
     <ul>
       <li>Preview how a wallpaper looks at any time of day</li>
+      <li>Fade gently from one image to the next</li>
       <li>Follow the clock, the sun, or light and dark style, just as the wallpaper was made to</li>
       <li>Keep converted wallpapers and switch between them</li>
     </ul>
@@ -25,24 +26,38 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/preview-day.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/preview-day.png</image>
       <caption>Preview a wallpaper at any time of day</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/preview-evening.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/preview-evening.png</image>
       <caption>The same wallpaper in the evening, in dark style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/library.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/library.png</image>
       <caption>Switch between converted wallpapers</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/kde-style.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/preferences.png</image>
+      <caption>Choose how images change and which location to use</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/kde-style.png</image>
       <caption>A preview of the style used on KDE Plasma</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.0" date="2026-12-29">
+      <description>
+        <ul>
+          <li>The next image fades in over the last 15 minutes before a change. You can turn this off in Preferences.</li>
+          <li>Wallpapers that follow the sun can use your location or coordinates you enter. The time zone is still the default.</li>
+          <li>Play the whole day in the preview</li>
+          <li>A link to a site with wallpapers</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-29">
       <description>
         <p>Daypaper now updates together with your other apps.</p>

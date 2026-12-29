@@ -18,7 +18,7 @@ Run a single test, after `meson compile -C build` has created the `package` syml
 
 - The app can't be run from the source tree: the launcher (`src/daypaper.in`) loads the modules, GResource bundle and GSettings schema from the install prefix. Reinstall after each change, then run `~/.local/bin/daypaper`.
 - `src/` is imported as a package named `daypaper`; the tests get this through the symlink in `build/tests/package`.
-- The tests in `Files` that build HEIC files are skipped if libheif has no HEVC encoder, so check for skips before relying on a pass. `window.py`, `worker.py` and `main.py` have no automated tests.
+- The tests in `Files` that build HEIC files are skipped if libheif has no HEVC encoder, so check for skips before relying on a pass. `window.py`, `preferences.py`, `mix.py`, `worker.py` and `main.py` have no automated tests of their own.
 - `tests/test_portal.py` runs against `tests/fake_portal.py` and must run under `dbus-run-session`, never on the real session bus, where it would talk to the user's desktop. Use `meson test`.
 - No linter is configured.
 
@@ -34,9 +34,10 @@ New Python modules must be added to `sources` in `meson.build`, UI files to `dat
 2. `metadata.py` parses Apple's `apple_desktop` XMP plists into a `Schedule`. Its `kind` (clock, solar, appearance, even, single) drives behaviour everywhere else. Unusable metadata falls back to `even`.
 3. `day.py` turns a schedule into today's `[seconds since midnight, image]` entries and picks the image for a time (`image_now`). Solar schedules go through `solar.py`, which takes the location from the system time zone.
 4. `library.py` stores each wallpaper in `daypaper/wallpapers/<id>/` in the user's data folder (JPEGs and `info.json`). Conversion writes to a `.partial-*` folder that is renamed into place when finished. `info.json` files from 1.0 have extra keys, which are ignored.
-5. `wallpaper.py` sets the first picture while the window is open, so that the permission question appears there, then hands over to the background process.
+5. `blend.py` finds the picture to show. In the last 15 minutes before a change (`day.mix_at`) that is a mix of two images, made by the converter's `blend` command in a subprocess and kept in `daypaper/blends/`. Only clock and solar wallpapers mix. If mixing fails, the plain image is used. The preview mixes with `mix.py` instead, using the same `mix_at`.
+6. `wallpaper.py` sets the first picture while the window is open, so that the permission question appears there, then hands over to the background process.
 
-**Background process.** `daypaper --background` runs `background.py`, a separate `Gio.Application` started through a D-Bus service file (so that it outlives the window) and at login through the Background portal. The two processes share only GSettings: `current` is the wallpaper in use, and `shown` the picture last given to the desktop. Each minute it compares the clock with the schedule, which handles suspend, daylight saving and time zone changes without special cases. It quits when nothing needs changing. It must not import GTK; the launcher checks for `--background` before GTK is loaded, and a test guards this.
+**Background process.** `daypaper --background` runs `background.py`, a separate `Gio.Application` started through a D-Bus service file (so that it outlives the window) and at login through the Background portal. The two processes share only GSettings: `current` is the wallpaper in use, `shown` the picture last given to the desktop, and the choices from Preferences. Both must find the picture through `blend.prepare`, or they would disagree about `shown`. Each minute it compares the clock with the schedule, which handles suspend, daylight saving and time zone changes without special cases. It quits when nothing needs changing. It must not import GTK; the launcher checks for `--background` before GTK is loaded, and a test guards this.
 
 ## Look
 
@@ -45,6 +46,10 @@ The interface is ordinary libadwaita, and must look untouched on GNOME. On KDE (
 Test it without KDE by giving `tests/fake_portal.py` a `kde=FILE.colors` argument (the KDE Flatpak runtime has Breeze's in `share/color-schemes`) and setting `XDG_CURRENT_DESKTOP=KDE`, in an isolated `dbus-run-session`. SIGUSR1 switches to the next scheme.
 
 Breakpoint handlers run during GTK's layout, where size changes are ignored, so they must defer them (see `Window._set_narrow`).
+
+## Location
+
+`solar.chosen_place` reads the place from the settings, or returns None for the time zone's city. Only the window asks the location portal, and only when Automatic is chosen; the background process must never ask. `location` is one key for both numbers, so that the background process never sees half a change.
 
 ## Portal constraints
 
