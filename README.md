@@ -13,9 +13,10 @@ Open a HEIC wallpaper, preview it at any time of day, and set it as a wallpaper
 that changes through the day.
 
 <p align="center">
-  <img src="docs/screenshots/preview-day.png" width="32%" alt="Previewing a wallpaper in the morning, in light style">
-  <img src="docs/screenshots/preview-evening.png" width="32%" alt="Previewing the same wallpaper in the evening, in dark style">
-  <img src="docs/screenshots/library.png" width="32%" alt="The list of converted wallpapers">
+  <img src="docs/screenshots/preview-day.png" width="24%" alt="Previewing a wallpaper in the morning, in light style">
+  <img src="docs/screenshots/preview-evening.png" width="24%" alt="Previewing the same wallpaper in the evening, in dark style">
+  <img src="docs/screenshots/library.png" width="24%" alt="The list of converted wallpapers">
+  <img src="docs/screenshots/preferences.png" width="24%" alt="Preferences for fading and location">
 </p>
 
 ## Features
