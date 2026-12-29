@@ -26,28 +26,42 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/preview-day.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.0/docs/screenshots/preview-day.png</image>
       <caption>Preview a wallpaper at any time of day</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/preview-evening.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.0/docs/screenshots/preview-evening.png</image>
       <caption>The same wallpaper in the evening, in dark style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/library.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.0/docs/screenshots/library.png</image>
       <caption>Switch between converted wallpapers</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/preferences.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.0/docs/screenshots/preparing.png</image>
+      <caption>Your desktop changes at once, while the other images are prepared</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.0/docs/screenshots/preferences.png</image>
       <caption>Choose how images change and which location to use</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.3.0/docs/screenshots/kde-style.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.0/docs/screenshots/kde-style.png</image>
       <caption>A preview of the style used on KDE Plasma</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.4.0" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Your desktop changes right after you set a wallpaper, while the other images are prepared</li>
+          <li>Previews load about three times as fast, and at once the next time you open a file</li>
+          <li>Dots on the timeline show when the images change, and playing the day is calmer</li>
+          <li>Very large wallpapers can be opened again</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-29">
       <description>
         <ul>

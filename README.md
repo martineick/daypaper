@@ -13,15 +13,18 @@ Open a HEIC wallpaper, preview it at any time of day, and set it as a wallpaper
 that changes through the day.
 
 <p align="center">
-  <img src="docs/screenshots/preview-day.png" width="24%" alt="Previewing a wallpaper in the morning, in light style">
-  <img src="docs/screenshots/preview-evening.png" width="24%" alt="Previewing the same wallpaper in the evening, in dark style">
-  <img src="docs/screenshots/library.png" width="24%" alt="The list of converted wallpapers">
-  <img src="docs/screenshots/preferences.png" width="24%" alt="Preferences for fading and location">
+  <img src="docs/screenshots/preview-day.png" width="19%" alt="Previewing a wallpaper in the morning, in light style">
+  <img src="docs/screenshots/preview-evening.png" width="19%" alt="Previewing the same wallpaper in the evening, in dark style">
+  <img src="docs/screenshots/preparing.png" width="19%" alt="A new wallpaper in the list while its images are prepared">
+  <img src="docs/screenshots/library.png" width="19%" alt="The list of converted wallpapers">
+  <img src="docs/screenshots/preferences.png" width="19%" alt="Preferences for fading and location">
 </p>
 
 ## Features
 
 - Preview how a wallpaper looks at any time of day, or play the whole day.
+- See on the timeline when each image takes over.
+- Set a wallpaper right away, while Daypaper prepares the other images.
 - Fade gently from one image to the next, over the last 15 minutes before a change.
 - Follow the clock, the sun, or light and dark style, just as the wallpaper was
   made to.
@@ -100,7 +103,14 @@ Uninstall with `ninja -C build uninstall`.
 
 ## How it works
 
-- Images are converted to sRGB JPEGs and kept in Daypaper's data folder.
+- Images are converted to sRGB JPEGs and kept in Daypaper's data folder. The one for
+  the current time comes first, so your desktop changes within a few seconds. You can
+  close the window while the rest is prepared.
+- Small previews of the last 8 files you opened are kept in the cache folder, so they
+  open at once the next time.
+- What counts is how a wallpaper is scheduled, not how many images it has. Two images
+  for light and dark follow your desktop's style. Images with a time or a position of
+  the sun change then. Images without either are spread evenly over the day.
 - While a wallpaper is in use, a small background process changes the picture at
   the right times. It also starts when you log in. Your desktop asks for
   permission the first time.

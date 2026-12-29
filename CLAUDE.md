@@ -35,7 +35,9 @@ New Python modules must be added to `sources` in `meson.build`, UI files to `dat
 3. `day.py` turns a schedule into today's `[seconds since midnight, image]` entries and picks the image for a time (`image_now`). Solar schedules go through `solar.py`, which takes the location from the system time zone.
 4. `library.py` stores each wallpaper in `daypaper/wallpapers/<id>/` in the user's data folder (JPEGs and `info.json`). Conversion writes to a `.partial-*` folder that is renamed into place when finished. `info.json` files from 1.0 have extra keys, which are ignored.
 5. `blend.py` finds the picture to show. In the last 15 minutes before a change (`day.mix_at`) that is a mix of two images, made by the converter's `blend` command in a subprocess and kept in `daypaper/blends/`. Only clock and solar wallpapers mix. If mixing fails, the plain image is used. The preview mixes with `mix.py` instead, using the same `mix_at`.
-6. `wallpaper.py` sets the first picture while the window is open, so that the permission question appears there, then hands over to the background process.
+   The converter shrinks before converting colours and decodes two images at a time (`_decode_all`); more costs much memory for little speed. Previews are kept in the cache folder by `previews.py`, and a preview carries on where an earlier one stopped.
+6. `conversion.py` runs one conversion for the application, not the window, so it survives closing it. The image for the current time is made first and given to the desktop through `Controller.begin`, which copies it to `daypaper/blends/` and leaves `current` empty, so that the background process keeps out until `Controller.apply`. Cancelling or failing calls `give_back`, and a choice made meanwhile wins (`is_latest`).
+7. `wallpaper.py` sets the first picture while the window is open, so that the permission question appears there, then hands over to the background process.
 
 **Background process.** `daypaper --background` runs `background.py`, a separate `Gio.Application` started through a D-Bus service file (so that it outlives the window) and at login through the Background portal. The two processes share only GSettings: `current` is the wallpaper in use, `shown` the picture last given to the desktop, and the choices from Preferences. Both must find the picture through `blend.prepare`, or they would disagree about `shown`. Each minute it compares the clock with the schedule, which handles suspend, daylight saving and time zone changes without special cases. It quits when nothing needs changing. It must not import GTK; the launcher checks for `--background` before GTK is loaded, and a test guards this.
 
@@ -45,7 +47,7 @@ The interface is ordinary libadwaita, and must look untouched on GNOME. On KDE (
 
 Test it without KDE by giving `tests/fake_portal.py` a `kde=FILE.colors` argument (the KDE Flatpak runtime has Breeze's in `share/color-schemes`) and setting `XDG_CURRENT_DESKTOP=KDE`, in an isolated `dbus-run-session`. SIGUSR1 switches to the next scheme.
 
-Breakpoint handlers run during GTK's layout, where size changes are ignored, so they must defer them (see `Window._set_narrow`).
+Breakpoint handlers run during GTK's layout, where size changes are ignored, so they must defer them (see `Window._set_narrow`). Crossing a breakpoint also hides the window's content for a moment, which ends animations tied to widgets in it.
 
 ## Location
 
