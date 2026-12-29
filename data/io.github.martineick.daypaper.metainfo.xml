@@ -7,16 +7,47 @@
   <summary>Use dynamic wallpapers from macOS</summary>
   <developer id="io.github.martineick"><name>Martin Eick</name></developer>
   <description>
-    <p>Daypaper turns dynamic HEIC wallpapers from macOS into wallpapers that change through the day on GNOME.</p>
+    <p>Daypaper turns dynamic HEIC wallpapers from macOS into wallpapers that change through the day on your desktop.</p>
     <ul>
       <li>Preview how a wallpaper looks at any time of day</li>
       <li>Follow the clock, the sun, or light and dark style, just as the wallpaper was made to</li>
       <li>Keep converted wallpapers and switch between them</li>
     </ul>
+    <p>Your desktop must let apps change the wallpaper through its portal. Daypaper runs in the background to change the picture at the right times.</p>
   </description>
   <launchable type="desktop-id">io.github.martineick.daypaper.desktop</launchable>
+  <url type="homepage">https://github.com/martineick/daypaper</url>
+  <url type="bugtracker">https://github.com/martineick/daypaper/issues</url>
+  <url type="vcs-browser">https://github.com/martineick/daypaper</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#99c1f1</color>
+    <color type="primary" scheme_preference="dark">#3d2a6b</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.1/docs/screenshots/preview-day.png</image>
+      <caption>Preview a wallpaper at any time of day</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.1/docs/screenshots/preview-evening.png</image>
+      <caption>The same wallpaper in the evening, in dark style</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.1/docs/screenshots/library.png</image>
+      <caption>Switch between converted wallpapers</caption>
+    </screenshot>
+  </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Works in Flatpak and on other desktops with a wallpaper portal</li>
+          <li>Wallpapers can be stopped from changing</li>
+          <li>Transitions between images can no longer be chosen</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0" date="2026-12-28"/>
   </releases>
 </component>

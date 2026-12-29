@@ -15,4 +15,4 @@ foreach suite : ['Applying', 'Changing']
           'GSETTINGS_SCHEMA_DIR': meson.current_build_dir(), 'DAYPAPER_APP_ID': app_id})
 endforeach
 test('desktop file', find_program('desktop-file-validate'), args: desktop)
-test('metainfo', find_program('appstreamcli'), args: ['validate', '--no-net', '--override=url-homepage-missing=info', metainfo])
+test('metainfo', find_program('appstreamcli'), args: ['validate', '--no-net', metainfo])
