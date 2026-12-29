@@ -2,14 +2,15 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Daypaper is a GTK 4 / libadwaita app in Python that converts macOS dynamic wallpapers (HEIC) into GNOME slideshows.
+Daypaper is a GTK 4 / libadwaita app in Python that converts macOS dynamic wallpapers (HEIC) and changes the desktop picture through the day. It runs in Flatpak and must stay independent of any one desktop.
 
 ## Commands
 
     meson setup build --prefix ~/.local     # once
     meson install -C build                  # install; needed to run the app
     meson test -C build                     # all tests
-    meson test -C build engine -v           # only the Python tests
+    meson test -C build engine -v           # only the engine tests
+    flatpak-builder --user --install --force-clean build-flatpak build-aux/flatpak/io.github.martineick.daypaper.yml
 
 Run a single test, after `meson compile -C build` has created the `package` symlink:
 
@@ -17,7 +18,8 @@ Run a single test, after `meson compile -C build` has created the `package` syml
 
 - The app can't be run from the source tree: the launcher (`src/daypaper.in`) loads the modules, GResource bundle and GSettings schema from the install prefix. Reinstall after each change, then run `~/.local/bin/daypaper`.
 - `src/` is imported as a package named `daypaper`; the tests get this through the symlink in `build/tests/package`.
-- The tests in `Files` that build HEIC files are skipped if libheif has no HEVC encoder, so check for skips before relying on a pass. `window.py`, `wallpaper.py`, `worker.py` and `main.py` have no automated tests.
+- The tests in `Files` that build HEIC files are skipped if libheif has no HEVC encoder, so check for skips before relying on a pass. `window.py`, `worker.py` and `main.py` have no automated tests.
+- `tests/test_portal.py` runs against `tests/fake_portal.py` and must run under `dbus-run-session`, never on the real session bus, where it would talk to the user's desktop. Use `meson test`.
 - No linter is configured.
 
 New Python modules must be added to `sources` in `meson.build`, UI files to `data/io.github.martineick.daypaper.gresource.xml`, and files with translatable strings to `po/POTFILES`.
@@ -30,13 +32,20 @@ New Python modules must be added to `sources` in `meson.build`, UI files to `dat
 
 1. `heif.py` (ctypes binding for libheif) decodes images to sRGB and extracts XMP.
 2. `metadata.py` parses Apple's `apple_desktop` XMP plists into a `Schedule`. Its `kind` (clock, solar, appearance, even, single) drives behaviour everywhere else. Unusable metadata falls back to `even`.
-3. `slideshow.py` turns a schedule into today's `[seconds since midnight, image]` entries and renders GNOME's slideshow XML. Solar schedules go through `solar.py`, which takes the location from the system time zone.
-4. `library.py` stores each wallpaper in `~/.local/share/daypaper/wallpapers/<id>/` (JPEGs, `info.json`, slideshow) and lists it in GNOME Settings through `~/.local/share/gnome-background-properties/`. Conversion writes to a `.partial-*` folder that is renamed into place when finished.
-5. `wallpaper.py` points the `org.gnome.desktop.background` settings at the files and enables the refresh timer.
+3. `day.py` turns a schedule into today's `[seconds since midnight, image]` entries and picks the image for a time (`image_now`). Solar schedules go through `solar.py`, which takes the location from the system time zone.
+4. `library.py` stores each wallpaper in `daypaper/wallpapers/<id>/` in the user's data folder (JPEGs and `info.json`). Conversion writes to a `.partial-*` folder that is renamed into place when finished. `info.json` files from 1.0 have extra keys, which are ignored.
+5. `wallpaper.py` sets the first picture while the window is open, so that the permission question appears there, then hands over to the background process.
 
-**Daily refresh.** `daypaper-refresh.timer` runs `daypaper --refresh`, which recalculates the active wallpaper's slideshow without opening a window, and disables the timer if no dynamic Daypaper wallpaper is in use.
+**Background process.** `daypaper --background` runs `background.py`, a separate `Gio.Application` started through a D-Bus service file (so that it outlives the window) and at login through the Background portal. The two processes share only GSettings: `current` is the wallpaper in use, and `shown` the picture last given to the desktop. Each minute it compares the clock with the schedule, which handles suspend, daylight saving and time zone changes without special cases. It quits when nothing needs changing. It must not import GTK; the launcher checks for `--background` before GTK is loaded, and a test guards this.
 
-## GNOME constraints
+## Portal constraints
 
-- GNOME Shell caches slideshows by path and never rereads them. Every changed slideshow therefore gets a new content-hashed file name, and `Wallpaper.refresh(activate)` must switch the settings to it before the old file is deleted.
-- GNOME counts elapsed seconds from `<starttime>`, so daylight saving shifts the schedule. `slideshow.start_epoch` compensates; the slides must always add up to exactly 86400 seconds.
+- All contact with the desktop goes through `portal.py`. Don't use `org.gnome.desktop.*` settings directly: a missing schema aborts the process on other desktops, and the sandbox hides them.
+- The wallpaper portal takes one plain picture, for light and dark alike. GNOME slideshow XML doesn't work through it.
+- KDE requires `set-on`, although it is documented as optional, and uses the file in place, so a picture must stay where it is while in use.
+- An app can't read which wallpaper is set. That is why there is a Stop button.
+- Unsandboxed apps must register their ID before any other portal call, so `Portal` uses its own D-Bus connection.
+
+## Flatpak
+
+The manifest in `build-aux/flatpak` is for testing and GitHub bundles only. Flathub rejects AI-generated or AI-assisted manifests, and AI may not open or write its pull requests, so don't produce anything meant for a Flathub submission. Keep the permissions as they are: no file, network or settings access.
