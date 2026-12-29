@@ -16,7 +16,7 @@ sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
 
 from gi.repository import Gio, GLib  # noqa: E402
 
-from daypaper import background, library, metadata, portal, wallpaper  # noqa: E402
+from daypaper import background, conversion, library, metadata, portal, wallpaper  # noqa: E402
 
 APP_ID = os.environ['DAYPAPER_APP_ID']
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_portal.py')
@@ -78,7 +78,7 @@ class Case(unittest.TestCase):
     def add(self, schedule):
         folder = library.partial_folder()
         names = {index: f'{index}.jpg' for index in schedule.images}
-        for name in names.values():
+        for name in ('thumbnail.jpg', *names.values()):
             with open(os.path.join(folder, name), 'w') as file:
                 file.write(name)
         item = library.add(folder, 'Test', ['x', 1], schedule, names)
@@ -286,6 +286,187 @@ class Locating(Case):
         process.do_activate()
         settle()
         self.assertEqual(self.requests('CreateSession'), [])
+
+
+class FakeWorker:
+    """Lets a test decide when images are ready."""
+
+    def __init__(self, arguments, callback):
+        self.arguments, self.callback, self.cancelled = arguments, callback, False
+
+    def cancel(self):
+        self.cancelled = True
+
+    def ready(self, done, schedule):
+        order = [int(self.arguments[4]), 1 - int(self.arguments[4])]
+        index = order[done - 1]
+        path = os.path.join(self.arguments[2], f'0{index + 1}.jpg')
+        with open(path, 'w') as file:
+            file.write(str(index))
+        self.callback({'event': 'progress', 'done': done, 'total': 2, 'index': index,
+                       'path': path})
+
+    def finish(self, schedule):
+        with open(os.path.join(self.arguments[2], 'thumbnail.jpg'), 'w'):
+            pass
+        self.callback({'event': 'done', 'schedule': schedule.to_dict(),
+                       'images': {'0': '01.jpg', '1': '02.jpg'}})
+
+
+class Converting(Case):
+    def setUp(self):
+        super().setUp()
+        self.path = os.path.join(_DATA.name, 'new.heic')
+        with open(self.path, 'w') as file:
+            file.write('x')
+        for name, value in (('Worker', FakeWorker), ('datetime', mock.Mock())):
+            patch = mock.patch.object(conversion, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        conversion.datetime.now.return_value = MORNING
+        patch = mock.patch.object(wallpaper, 'datetime')
+        patch.start().now.return_value = MORNING
+        self.addCleanup(patch.stop)
+        self.addCleanup(lambda: [w.delete() for w in library.wallpapers()])
+
+    def convert(self, mode='allow', earlier=True):
+        self.desktop(mode)
+        desktop = portal.Portal(APP_ID)
+        self.controller = wallpaper.Controller(APP_ID, self.settings, desktop)
+        patch = mock.patch.object(self.controller, '_start')
+        self.started = patch.start()
+        self.addCleanup(patch.stop)
+        self.earlier = self.add(CLOCK) if earlier else None
+        if earlier:
+            self.settings.set_string('current', self.earlier.id)
+            self.settings.set_string('shown', self.earlier.image_path(0))
+        self.events = []
+        job = conversion.Conversion(self.controller, desktop, self.settings, self.path, 'New',
+                                    CLOCK, 'original', {})
+        for name in ('begun', 'ended'):
+            job.connect(name, lambda _job, *values, name=name: self.events.append((name, *values)))
+        return job
+
+    def current(self):
+        item = library.find(self.settings.get_string('current'))
+        return item and item.name
+
+    def begin(self, job):
+        job._worker.ready(1, CLOCK)
+        self.assertTrue(wait(lambda: self.events))
+
+    def finish(self, job):
+        job._worker.ready(2, CLOCK)
+        job._worker.finish(CLOCK)
+        self.assertTrue(wait(lambda: self.events[-1][0] == 'ended'))
+        settle()
+
+    def partial(self):
+        return [name for name in os.listdir(library._root()) if name.startswith('.')]
+
+    def test_sets_the_first_picture_at_once(self):
+        job = self.convert()
+        self.begin(job)
+        self.assertEqual(self.events, [('begun', portal.SUCCESS)])
+        file, = self.files()
+        self.assertTrue(file.startswith('first-'))
+        self.assertTrue(os.path.exists(os.path.join(_DATA.name, 'daypaper', 'blends', file)))
+        self.assertEqual(self.settings.get_string('current'), '')  # the old one keeps out
+        self.assertEqual([w.name for w in library.wallpapers()], ['Test'])
+        self.finish(job)
+        self.assertEqual(self.events[1:], [('ended', '', portal.SUCCESS)])
+        self.assertEqual(self.current(), 'New')
+        self.assertEqual(self.files()[1:], ['01.jpg'])
+        self.assertTrue(self.started.called)
+        self.assertEqual(self.partial(), [])
+
+    def test_cancel_brings_back_the_earlier_one(self):
+        job = self.convert()
+        self.begin(job)
+        job.cancel()
+        job.cancel()
+        settle()
+        self.assertTrue(job._worker.cancelled)
+        self.assertEqual(self.events[1:], [('ended', '', '')])
+        self.assertEqual((self.current(), self.files()[-1]), ('Test', '0.jpg'))
+        self.assertEqual(self.partial(), [])
+
+    def test_cancel_before_the_desktop_answers(self):
+        job = self.convert()
+        job._worker.ready(1, CLOCK)
+        job.cancel()
+        settle()
+        self.assertEqual(self.events, [('ended', '', '')])
+        self.assertEqual((self.current(), self.files()[-1]), ('Test', '0.jpg'))
+
+    def test_cancel_before_anything_is_ready(self):
+        self.convert().cancel()
+        settle()
+        self.assertEqual((self.current(), self.files(), self.partial()), ('Test', [], []))
+
+    def test_cancel_without_an_earlier_one(self):
+        job = self.convert(earlier=False)
+        self.begin(job)
+        job.cancel()
+        settle()
+        self.assertEqual((self.current(), len(self.files())), (None, 1))
+
+    def test_failure_brings_back_the_earlier_one(self):
+        job = self.convert()
+        self.begin(job)
+        job._worker.callback({'event': 'error', 'code': 'disk-full'})
+        settle()
+        self.assertEqual(self.events[1:], [('ended', 'disk-full', '')])
+        self.assertEqual((self.current(), self.partial()), ('Test', []))
+
+    def test_cannot_be_stored(self):
+        job = self.convert()
+        self.begin(job)
+        with mock.patch.object(library, 'add', side_effect=OSError):
+            self.finish(job)
+        self.assertEqual(self.events[1:], [('ended', 'write', '')])
+        self.assertEqual(self.current(), 'Test')
+
+    def test_refused_but_kept_in_the_list(self):
+        job = self.convert('deny')
+        self.begin(job)
+        self.assertEqual(self.events, [('begun', portal.DENIED)])
+        self.assertEqual(self.current(), 'Test')
+        self.finish(job)
+        self.assertEqual(self.events[1:], [('ended', '', '')])
+        self.assertEqual((self.current(), len(self.files())), ('Test', 1))
+        self.assertEqual(len(library.wallpapers()), 2)
+
+    def test_another_choice_wins(self):
+        job = self.convert()
+        self.begin(job)
+        other, results = self.add(SINGLE), []
+        self.controller.apply(other, results.append)
+        self.assertTrue(wait(lambda: results))
+        self.finish(job)
+        self.assertEqual(self.settings.get_string('current'), other.id)
+        self.assertEqual(len(library.wallpapers()), 3)
+        self.assertEqual(self.files()[-1], '0.jpg')
+
+    def test_stop_wins(self):
+        job = self.convert()
+        self.begin(job)
+        self.controller.stop()
+        self.finish(job)
+        self.assertEqual((self.current(), len(self.files())), (None, 1))
+
+    def test_same_file_again_replaces_it(self):
+        self.finish(self.convert(earlier=False))
+        self.assertEqual(len(library.wallpapers()), 1)
+        first = library.wallpapers()[0].id
+        self.process.kill()
+        self.process.wait()
+        job = self.convert(earlier=False)
+        self.settings.set_string('current', first)
+        self.begin(job)
+        self.finish(job)
+        self.assertEqual(len(library.wallpapers()), 1)
+        self.assertNotEqual(self.settings.get_string('current'), first)
 
 
 class Mixing(Running):

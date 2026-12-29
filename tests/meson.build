@@ -10,7 +10,7 @@ schemas = custom_target('schemas', output: 'gschemas.compiled',
   depend_files: files('../data' / app_id + '.gschema.xml'),
   command: [find_program('glib-compile-schemas'), '--targetdir', '@OUTDIR@',
     meson.project_source_root() / 'data'])
-foreach suite : ['Applying', 'Changing', 'Locating', 'Mixing']
+foreach suite : ['Applying', 'Changing', 'Locating', 'Converting', 'Mixing']
   test('portal ' + suite.to_lower(), find_program('dbus-run-session'),
     args: ['--', python, files('test_portal.py'), suite], depends: [package, schemas],
     env: {'DAYPAPER_PATH': meson.current_build_dir() / 'package', 'PYTHONDONTWRITEBYTECODE': '1',

@@ -184,6 +184,38 @@ class Day(unittest.TestCase):
         self.assertEqual(day.mix_at([[0, 0], [43200, 1]], 86399), (1, 0, 14 / 15))
         self.assertEqual(day.mix_at([[0, 3]], 100), (3, 3, 0))
 
+    def test_mix_can_be_longer(self):
+        entries = [[0, 0], [43200, 1], [46800, 2]]
+        self.assertEqual(day.mix_at(entries, 43200 - 1800, 3600), (0, 1, 0.5))
+        self.assertEqual(day.mix_at(entries, 46800 - 900, 3600), (1, 2, 0.5))  # half the hour
+
+    def test_few_images(self):
+        def through_the_day(schedule):
+            shown = [day.mix_now(schedule, datetime(2026, 3, 20, minute // 60, minute % 60),
+                                 False, (59.9, 10.8)) for minute in range(24 * 60)]
+            return {image for image, _next, _part in shown}, sum(part > 0 for *_i, part in shown)
+
+        for count in (2, 3, 4):
+            every = set(range(count))
+            clock = metadata.read_schedule(
+                xmp('h24', {'ti': [{'t': i / count, 'i': i} for i in every]}), count)
+            self.assertEqual(clock.kind, metadata.CLOCK)
+            self.assertEqual(through_the_day(clock), (every, 14 * count))
+            solar_kind = metadata.read_schedule(xmp('solar', {'si': SOLAR['si'][:count]}), count)
+            self.assertEqual(solar_kind.kind, metadata.SOLAR)
+            noon = datetime(2026, 3, 20, 12)
+            entries = day.day_entries(solar_kind, noon, (59.9, 10.8))
+            self.assertEqual({image for _start, image in entries}, every)
+            before = datetime(2026, 3, 20) + timedelta(seconds=entries[-1][0] - 300)
+            self.assertGreater(day.mix_now(solar_kind, before, False, (59.9, 10.8))[2], 0)
+            even = metadata.read_schedule(b'', count)
+            self.assertEqual(even.kind, metadata.EVEN)
+            self.assertEqual(through_the_day(even), (every, 0))
+        style = metadata.read_schedule(xmp('apr', {'l': 0, 'd': 1}), 2)
+        self.assertEqual(through_the_day(style), ({0}, 0))
+        self.assertEqual(day.image_now(style, dark=True), 1)
+        self.assertEqual(through_the_day(metadata.read_schedule(b'', 1)), ({0}, 0))
+
     def test_mix_takes_at_most_half_the_time(self):
         entries = [[0, 0], [600, 1], [1200, 2]]
         self.assertEqual([day.mix_at(entries, 600 + 60 * m)[2] for m in range(10)],
@@ -328,6 +360,16 @@ class Files(unittest.TestCase):
                 newest = previews.folder(add(f'n{number}'))
             self.assertEqual(len(os.listdir(os.path.join(self.folder, 'c'))), 8)
             self.assertTrue(os.path.isdir(newest) and not os.path.exists(first))
+
+    def test_starts_with_the_image_needed_now(self):
+        self.make(self.colours, xmp('h24', CLOCK))
+        for first, order in (('1', [1, 2, 0]), ('0', [0, 1, 2]), ('9', [0, 1, 2])):
+            _code, events = self.run_worker('convert', self.path, self.folder, 'original', first)
+            progress = [e for e in events if e['event'] == 'progress']
+            self.assertEqual([e['index'] for e in progress], order)
+            self.assertEqual([e['done'] for e in progress], [1, 2, 3])
+            self.assertTrue(all(os.path.exists(e['path']) for e in progress))
+            self.assertEqual(events[-1]['images'], {'0': '01.jpg', '1': '02.jpg', '2': '03.jpg'})
 
     def test_a_damaged_image_stops_the_conversion(self):
         self.make(self.colours, xmp('h24', CLOCK))

@@ -2,7 +2,6 @@
 
 import locale
 import os
-import shutil
 import time
 from gettext import gettext as _
 from gettext import ngettext
@@ -15,7 +14,10 @@ from .worker import Worker
 
 _RESOURCES = '/io/github/martineick/daypaper'
 _FIND_URL = 'https://www.dynamicwallpaper.club/'
-_PLAY_TIME = 12000  # milliseconds for a whole day
+_PLAY_TIME = 18000  # milliseconds for a whole day
+_PLAY_BLEND = 600   # milliseconds a fade takes at least while playing
+# The same as part of the day, in seconds.
+_PLAYED_BLEND = 86400 * _PLAY_BLEND // _PLAY_TIME
 _HEIC_TYPES = ('image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence')
 
 
@@ -58,6 +60,13 @@ def _error_text(code):
     }.get(code, _('Something went wrong while reading the file.'))
 
 
+def _resize_thumbnail(row, narrow):
+    width, height = (96, 54) if narrow else (160, 90)
+    row.thumbnail.set_size_request(width, height)
+    row.thumbnail_width.set_maximum_size(width)
+    row.thumbnail_height.set_maximum_size(height)
+
+
 @Gtk.Template(resource_path=f'{_RESOURCES}/ui/wallpaper-row.ui')
 class WallpaperRow(Adw.ActionRow):
     __gtype_name__ = 'DaypaperWallpaperRow'
@@ -85,11 +94,46 @@ class WallpaperRow(Adw.ActionRow):
         self.stop_button.set_visible(active and self.item.schedule.changes)
 
     def set_narrow(self, narrow):
-        width, height = (96, 54) if narrow else (160, 90)
-        self.thumbnail.set_size_request(width, height)
-        self.thumbnail_width.set_maximum_size(width)
-        self.thumbnail_height.set_maximum_size(height)
+        _resize_thumbnail(self, narrow)
         self.active_label.set_visible(not narrow)
+
+
+@Gtk.Template(resource_path=f'{_RESOURCES}/ui/converting-row.ui')
+class ConvertingRow(Adw.PreferencesRow):
+    """A wallpaper whose images are being made."""
+
+    __gtype_name__ = 'DaypaperConvertingRow'
+
+    thumbnail = Gtk.Template.Child()
+    thumbnail_width = Gtk.Template.Child()
+    thumbnail_height = Gtk.Template.Child()
+    name_label = Gtk.Template.Child()
+    progress_bar = Gtk.Template.Child()
+    status_label = Gtk.Template.Child()
+    cancel_button = Gtk.Template.Child()
+
+    def __init__(self, conversion, narrow):
+        super().__init__()
+        self._conversion = conversion
+        self.set_title(GLib.markup_escape_text(conversion.name))
+        self.name_label.set_label(conversion.name)
+        self.cancel_button.connect('clicked', lambda _button: conversion.cancel())
+        self.set_narrow(narrow)
+        if conversion.previews:
+            self.thumbnail.set_paintable(next(iter(conversion.previews.values())))
+        self.update()
+
+    def update(self):
+        done, total = self._conversion.done, self._conversion.total
+        self.progress_bar.set_fraction(done / total)
+        self.status_label.set_label(
+            _('Image {done} of {total}').format(done=min(done + 1, total), total=total))
+        picture = self._conversion.previews.get(self._conversion.index)
+        if picture:
+            self.thumbnail.set_paintable(picture)
+
+    def set_narrow(self, narrow):
+        _resize_thumbnail(self, narrow)
 
 
 @Gtk.Template(resource_path=f'{_RESOURCES}/ui/window.ui')
@@ -113,11 +157,8 @@ class Window(Adw.ApplicationWindow):
     time_scale = Gtk.Template.Child()
     style_toggle = Gtk.Template.Child()
     summary_label = Gtk.Template.Child()
-    options_group = Gtk.Template.Child()
     size_row = Gtk.Template.Child()
-    bottom_stack = Gtk.Template.Child()
     set_button = Gtk.Template.Child()
-    progress_bar = Gtk.Template.Child()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -127,8 +168,9 @@ class Window(Adw.ApplicationWindow):
         self._twelve_hours = False
         self._previews = {}
         self._preview_worker = None
-        self._convert_worker = None
-        self._convert_folder = None
+        self._conversion = None
+        self._conversion_handlers = []
+        self._converting_row = None
         self._deleting = {}
         self._narrow = False
         self._play_start = 0
@@ -137,7 +179,7 @@ class Window(Adw.ApplicationWindow):
         self._settings = Gio.Settings.new(app_id)
         self._settings.connect('changed::current', self._on_current_changed)
         self._portal = self.get_application().portal
-        self._controller = wallpaper.Controller(app_id, self._settings, self._portal)
+        self._controller = self.get_application().controller
         for key in ('blend', 'location', 'location-source'):
             self._settings.connect(f'changed::{key}', self._on_preferences_changed)
         self._settings.bind('window-width', self, 'default-width', Gio.SettingsBindFlags.DEFAULT)
@@ -146,7 +188,9 @@ class Window(Adw.ApplicationWindow):
                             Gio.SettingsBindFlags.DEFAULT)
 
         self._player = Adw.TimedAnimation(
-            widget=self.time_scale, value_from=0, value_to=1440, duration=_PLAY_TIME,
+            # Not the slider: it is hidden for a moment when the layout changes with the
+            # window's size, and that would end the animation.
+            widget=self, value_from=0, value_to=1440, duration=_PLAY_TIME,
             easing=Adw.Easing.LINEAR, target=Adw.CallbackAnimationTarget.new(self._on_playing),
             # Not decoration: it is what the button is for.
             follow_enable_animations_setting=False)
@@ -161,7 +205,9 @@ class Window(Adw.ApplicationWindow):
         drop.connect('drop', self._on_drop)
         self.add_controller(drop)
 
-        library.clean_up()
+        self._watch_conversion()
+        if not self._conversion:
+            library.clean_up()
         self._show_library()
         preferences.refresh_location(self._portal, self._settings)
 
@@ -189,6 +235,11 @@ class Window(Adw.ApplicationWindow):
 
     def _show_library(self):
         self.library_list.remove_all()
+        self._converting_row = None
+        converting = self._conversion and not self._conversion.stored
+        if converting:
+            self._converting_row = ConvertingRow(self._conversion, self._narrow)
+            self.library_list.append(self._converting_row)
         items = [w for w in library.wallpapers() if w.id not in self._deleting]
         for item in items:
             row = WallpaperRow(item, self._controller.is_active(item), self._narrow)
@@ -196,12 +247,14 @@ class Window(Adw.ApplicationWindow):
             row.stop_button.connect('clicked', self._on_stop)
             row.delete_button.connect('clicked', self._on_delete, row)
             self.library_list.append(row)
-        self.home_stack.set_visible_child_name('library' if items else 'empty')
-        self.home_open_button.set_visible(bool(items))
+        used = bool(items or converting)
+        self.home_stack.set_visible_child_name('library' if used else 'empty')
+        self.home_open_button.set_visible(used)
 
     def _on_current_changed(self, *_args):
         for row in self.library_list:
-            row.set_active(self._controller.is_active(row.item))
+            if row is not self._converting_row:
+                row.set_active(self._controller.is_active(row.item))
 
     def _on_row_activated(self, row):
         self._apply(row.item)
@@ -284,9 +337,6 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def open_file(self, file):
-        if self._convert_worker:
-            self._toast(_('Wait for the current wallpaper to finish'))
-            return
         if not file.get_path():
             self._toast(_('Only files on this computer can be opened'))
             return
@@ -296,7 +346,7 @@ class Window(Adw.ApplicationWindow):
         self.preview_page.set_title(os.path.splitext(name)[0])
         self.preview_stack.set_visible_child_name('loading')
         self.notice.set_revealed(False)
-        self.bottom_stack.set_visible(False)
+        self.set_button.set_visible(False)
         if self.navigation.get_visible_page() is not self.preview_page:
             self.navigation.push(self.preview_page)
 
@@ -327,7 +377,7 @@ class Window(Adw.ApplicationWindow):
             self._update_summary()
             self._update_picture()
             self.preview_stack.set_visible_child_name('preview')
-            self.bottom_stack.set_visible(True)
+            self.set_button.set_visible(True)
         elif event['event'] == 'error':
             self._preview_worker = None
             self._show_error(event['code'])
@@ -344,7 +394,7 @@ class Window(Adw.ApplicationWindow):
     def _show_error(self, code):
         self.error_status.set_description(_error_text(code))
         self.preview_stack.set_visible_child_name('error')
-        self.bottom_stack.set_visible(False)
+        self.set_button.set_visible(False)
         self.notice.set_revealed(False)
 
     def _show_schedule(self, schedule):
@@ -370,6 +420,9 @@ class Window(Adw.ApplicationWindow):
 
     def _load_entries(self):
         self._entries = day.day_entries(self._schedule, None, solar.chosen_place(self._settings))
+        self.time_scale.clear_marks()
+        for start, _image in self._entries:
+            self.time_scale.add_mark(start / 60, Gtk.PositionType.BOTTOM, None)
 
     def _on_preferences_changed(self, *_args):
         if self._schedule and self._schedule.is_dynamic:
@@ -395,7 +448,8 @@ class Window(Adw.ApplicationWindow):
             return
         if self._schedule.is_dynamic:
             seconds = self.time_scale.get_value() * 60
-            wanted, following, fraction = day.mix_at(self._entries, seconds)
+            wanted, following, fraction = day.mix_at(
+                self._entries, seconds, _PLAYED_BLEND if self._is_playing() else day.BLEND)
             if (fraction and self._schedule.kind != metadata.EVEN
                     and self._settings.get_boolean('blend')
                     and wanted in self._previews and following in self._previews):
@@ -452,7 +506,6 @@ class Window(Adw.ApplicationWindow):
 
     @Gtk.Template.Callback()
     def on_preview_hidden(self, _page):
-        self._cancel_conversion()
         self._close_preview()
 
     # Converting
@@ -466,88 +519,63 @@ class Window(Adw.ApplicationWindow):
             sizes.append(f'{round(area.width * scale)}x{round(area.height * scale)}')
         return ','.join(sizes) or 'original'
 
-    def _set_converting(self, converting):
-        self.bottom_stack.set_visible_child_name('progress' if converting else 'set')
-        self.options_group.set_sensitive(not converting)
-        self.progress_bar.set_fraction(0)
-        self.progress_bar.set_text(_('Preparing…'))
-
     @Gtk.Template.Callback()
     def on_set_clicked(self, _button):
-        self._player.pause()
+        application = self.get_application()
+        if application.conversion:
+            self._toast(_('Wait for “{}” to finish first').format(application.conversion.name))
+            return
         # Decoding twice at once would only slow both down.
         if self._preview_worker:
             self._preview_worker.cancel()
             self._preview_worker = None
-            self._update_summary()
         try:
-            self._convert_folder = library.partial_folder()
-        except OSError:
+            application.convert(
+                path=self._file.get_path(), name=self.preview_page.get_title(),
+                schedule=self._schedule, displays=self._display_sizes(),
+                previews=self._previews)
+        except (OSError, GLib.Error):
             self._toast(_('Couldn’t save the wallpaper'))
             return
-        self._set_converting(True)
-        self._convert_worker = Worker(
-            ['convert', self._file.get_path(), self._convert_folder, self._display_sizes()],
-            self._on_convert_event)
-
-    @Gtk.Template.Callback()
-    def on_cancel_clicked(self, _button):
-        self._cancel_conversion()
-        if len(self._previews) < len(self._schedule.images):
-            self._load_previews()
-
-    def _cancel_conversion(self):
-        if self._convert_worker:
-            self._convert_worker.cancel()
-            self._end_conversion()
-
-    def _end_conversion(self):
-        self._convert_worker = None
-        if self._convert_folder:
-            shutil.rmtree(self._convert_folder, ignore_errors=True)
-            self._convert_folder = None
-        self._set_converting(False)
-
-    def _on_convert_event(self, event):
-        if event['event'] == 'progress':
-            done, total = event['done'], event['total']
-            self.progress_bar.set_fraction(done / total)
-            self.progress_bar.set_text(
-                _('Converting image {done} of {total}').format(
-                    done=min(done + 1, total), total=total))
-        elif event['event'] == 'error':
-            self._end_conversion()
-            self._show_error(event['code'])
-        else:
-            self._finish_conversion(event)
-
-    def _finish_conversion(self, event):
-        path = self._file.get_path()
-        try:
-            source = [os.path.basename(path), os.path.getsize(path)]
-            earlier = [w for w in library.wallpapers() if w.source == source]
-            item = library.add(
-                self._convert_folder, self.preview_page.get_title(), source,
-                metadata.Schedule.from_dict(event['schedule']), event['images'])
-        except OSError:
-            self._end_conversion()
-            self._show_error('write')
-            return
-        self._convert_folder = None  # now part of the library
-        self._end_conversion()
-
-        def replace_earlier():
-            for old in earlier:
-                self._deleting.pop(old.id, None)
-                old.delete()
-            self._show_library()
-
-        self._apply(item, replace_earlier)
+        self._watch_conversion()
         self._show_library()
         self.navigation.pop()
 
+    def _watch_conversion(self):
+        conversion = self.get_application().conversion
+        if conversion:
+            self._conversion = conversion
+            self._conversion_handlers = [
+                conversion.connect('changed', self._on_conversion_changed),
+                conversion.connect('begun', self._on_conversion_begun),
+                conversion.connect('ended', self._on_conversion_ended)]
+
+    def _on_conversion_changed(self, conversion):
+        if conversion.stored:
+            self._show_library()
+        elif self._converting_row:
+            self._converting_row.update()
+
+    def _on_conversion_begun(self, _conversion, result):
+        self._toast(_('Wallpaper set. Preparing the rest…')
+                    if result == portal.SUCCESS else _result_text(result))
+
+    def _on_conversion_ended(self, conversion, code, result):
+        self._conversion = None
+        self._show_library()
+        if code:
+            self._toast(_error_text(code))
+        elif result == portal.SUCCESS and conversion.total > 1:
+            self._toast(_('“{}” is ready').format(conversion.name))
+        elif result:
+            self._toast(_result_text(result))
+        else:
+            self.toasts.dismiss_all()  # what it says no longer applies
+
     def do_close_request(self):
-        self._cancel_conversion()
+        for handler in self._conversion_handlers:
+            if self._conversion:  # it carries on without the window
+                self._conversion.disconnect(handler)
         self._close_preview()
         for item in list(self._deleting.values()):
             self._on_delete_final(None, item)

@@ -10,7 +10,7 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from . import kde, portal  # noqa: E402
+from . import conversion, kde, portal, wallpaper  # noqa: E402
 
 
 class Application(Adw.Application):
@@ -19,6 +19,8 @@ class Application(Adw.Application):
                          flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self._version = version
         self.portal = None
+        self.controller = None
+        self.conversion = None  # the one that is running
         # Handled by the launcher, and listed here for --help.
         self.add_main_option('background', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              _('Change the wallpaper through the day, without a window'), None)
@@ -34,6 +36,9 @@ class Application(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         self.portal = portal.Portal(self.get_application_id())
+        self._settings = Gio.Settings.new(self.get_application_id())
+        self.controller = wallpaper.Controller(
+            self.get_application_id(), self._settings, self.portal)
         if kde.is_kde():
             data = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self._style = kde.Style(self.portal, self.get_resource_base_path(),
@@ -48,6 +53,18 @@ class Application(Adw.Application):
             self.set_accels_for_action(f'app.{name}', shortcuts)
         self.set_accels_for_action('win.open', ['<Control>o'])
         self.set_accels_for_action('window.close', ['<Control>w'])
+
+    def convert(self, **details):
+        """Start a conversion, which carries on if the window is closed."""
+        def on_ended(*_args):
+            self.conversion = None
+            self.release()
+
+        self.conversion = conversion.Conversion(
+            self.controller, self.portal, self._settings, **details)
+        self.conversion.connect('ended', on_ended)
+        self.hold()
+        return self.conversion
 
     def _window(self):
         from .window import Window

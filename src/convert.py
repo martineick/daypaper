@@ -4,7 +4,7 @@ Decoding needs a lot of memory and handles files from the internet, so it is
 kept out of the interface's process. Progress is reported as JSON lines.
 
     python3 -m daypaper.convert preview FILE FOLDER
-    python3 -m daypaper.convert convert FILE FOLDER WIDTHxHEIGHT[,...]|original
+    python3 -m daypaper.convert convert FILE FOLDER WIDTHxHEIGHT[,...]|original [IMAGE]
     python3 -m daypaper.convert blend FIRST SECOND FRACTION TARGET
 """
 
@@ -26,6 +26,7 @@ from .heif import HeifError, HeifFile
 _PREVIEW_WIDTH = 1280
 _THUMBNAIL_WIDTH = 320
 _AT_ONCE = 2
+_NICE = 5
 _PR_SET_PDEATHSIG = 1
 
 
@@ -147,13 +148,20 @@ def preview(source, folder):
     _report('done')
 
 
-def convert(source, folder, displays):
+def convert(source, folder, displays, first=None):
+    """Make the images for the desktop, from `first` on through the day."""
     with HeifFile(source) as heif:
         schedule = metadata.read_schedule(heif.xmp(), len(heif))
     images = schedule.images
     names = {index: f'{index + 1:02}.jpg' for index in images}
+    start = images.index(first) if first in images else 0
+    order = images[start:] + images[:start]
+    polite = threading.local()
 
     def work(heif, index):
+        if index != order[0] and not hasattr(polite, 'done'):
+            os.nice(_NICE)  # nobody waits for the rest; applies to this thread
+            polite.done = True
         image = heif.decode(
             index, lambda image: _shrink(image, cover_scale(image.size, displays)))
         image.save(os.path.join(folder, names[index]), quality=95, subsampling=0)
@@ -161,8 +169,9 @@ def convert(source, folder, displays):
             _shrink(image, _THUMBNAIL_WIDTH / image.width).save(
                 os.path.join(folder, 'thumbnail.jpg'), quality=85)
 
-    for done, _result in enumerate(_decode_all(source, images, work), 1):
-        _report('progress', done=done, total=len(images))
+    for done, (index, _result) in enumerate(_decode_all(source, order, work), 1):
+        _report('progress', done=done, total=len(images), index=index,
+                path=os.path.join(folder, names[index]))
     _report('done', schedule=schedule.to_dict(), images=names)
 
 
@@ -193,7 +202,8 @@ def main(arguments):
         elif arguments[0] == 'blend':
             blend(arguments[1], arguments[2], float(arguments[3]), arguments[4])
         else:
-            convert(arguments[1], arguments[2], _parse_displays(arguments[3]))
+            convert(arguments[1], arguments[2], _parse_displays(arguments[3]),
+                    *map(int, arguments[4:]))
     except HeifError as error:
         _report('error', code=error.code, message=str(error))
         return 1

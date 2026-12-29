@@ -5,7 +5,9 @@ picture. It must not import GTK.
 """
 
 import os
+import shutil
 import time
+import uuid
 
 from gi.repository import GLib
 
@@ -38,6 +40,12 @@ def _clean_up(shown):
                 os.unlink(path)
             except FileNotFoundError:
                 pass
+
+
+def keep(path):
+    """Copy a picture to where it stays for as long as the desktop needs it."""
+    os.makedirs(_folder(), exist_ok=True)
+    return shutil.copyfile(path, os.path.join(_folder(), f'first-{uuid.uuid4().hex}.jpg'))
 
 
 def prepare(wallpaper, settings, now, dark, callback):

@@ -40,17 +40,18 @@ def image_at(entries, seconds):
     return current
 
 
-def mix_at(entries, seconds):
+def mix_at(entries, seconds, blend=BLEND):
     """Return (image, next image, how much of the next one shows, from 0 to 1).
 
-    It moves in whole minutes, as the desktop picture does.
+    It moves in whole minutes, as the desktop picture does. `blend` is how many
+    seconds before a change it starts, at most half the time between two changes.
     """
     if len(entries) < 2:
         return entries[0][1], entries[0][1], 0
     position = max((i for i, entry in enumerate(entries) if entry[0] <= seconds), default=-1)
     start, image = entries[position]
     end, following = entries[(position + 1) % len(entries)]
-    duration = min(BLEND, (end - start) % 86400 / 2)
+    duration = min(blend, (end - start) % 86400 / 2)
     minutes = (duration - (end - seconds) % 86400) // 60
     return image, following, max(0, minutes * 60 / duration)
 

@@ -7,7 +7,7 @@ from gettext import gettext as _
 
 from gi.repository import Gio, GLib
 
-from . import background, blend, portal
+from . import background, blend, library, portal
 
 NOT_KEPT = 'not-kept'  # set, but the desktop won't start Daypaper at login
 FAILED = 'failed'      # the picture couldn't be read
@@ -19,6 +19,7 @@ class Controller:
         self._settings = settings
         self._portal = desktop
         self._latest = 0
+        self._earlier = ''  # what was in use before begin()
 
     def is_active(self, wallpaper):
         return self._settings.get_string('current') == wallpaper.id
@@ -46,7 +47,8 @@ class Controller:
             if result != portal.SUCCESS or attempt != self._latest:
                 callback(result)
                 return
-            changed_before = bool(self._settings.get_string('current'))
+            changed_before = bool(self._settings.get_string('current') or self._earlier)
+            self._earlier = ''
             self._settings.set_string('shown', path)
             self._settings.set_string('current', wallpaper.id)
             Gio.Settings.sync()
@@ -63,12 +65,48 @@ class Controller:
 
         blend.prepare(wallpaper, self._settings, datetime.now(), self._portal.is_dark(), on_ready)
 
-    def stop(self):
-        """Leave the desktop as it is from now on."""
+    def begin(self, path, callback):
+        """Set the first picture of a wallpaper that isn't finished.
+
+        Returns a number for is_latest() and give_back(). Until the wallpaper is
+        applied, nothing is in use, so the background process doesn't interfere.
+        """
         self._latest += 1
+        attempt = self._latest
+
+        def on_set(result):
+            if result == portal.SUCCESS and attempt == self._latest:
+                self._earlier = self._settings.get_string('current') or self._earlier
+                self._clear()
+            callback(result)
+
+        try:
+            self._portal.set_wallpaper(blend.keep(path), on_set)
+        except OSError:
+            callback(FAILED)
+        return attempt
+
+    def is_latest(self, attempt):
+        """Whether nothing else was chosen since begin()."""
+        return attempt == self._latest
+
+    def give_back(self, attempt):
+        """Return to the wallpaper from before begin(), unless another was chosen."""
+        if self.is_latest(attempt):
+            earlier, self._earlier = library.find(self._earlier), ''
+            if earlier:
+                self.apply(earlier, lambda _result: None)
+
+    def _clear(self):
         self._settings.set_string('current', '')
         self._settings.set_string('shown', '')
         Gio.Settings.sync()
+
+    def stop(self):
+        """Leave the desktop as it is from now on."""
+        self._latest += 1
+        self._earlier = ''
+        self._clear()
         self._forget()
 
     def _forget(self):

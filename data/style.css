@@ -1,3 +1,18 @@
 .preview { border-radius: 12px; }
 .thumbnail { border-radius: 8px; }
 .current { font-weight: bold; }
+
+/* A dot on the timeline for each change */
+/* Adwaita makes the handle point at the marks. */
+scale.timeline > trough > slider { border-radius: 100%; transform: none; }
+scale.timeline > marks.bottom { margin-top: 3px; margin-bottom: 0; }
+scale.timeline > marks.bottom indicator {
+  min-width: 5px;
+  min-height: 5px;
+  border-radius: 100%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+/* Adwaita asks for 150 px, too much for a narrow window */
+.converting progressbar > trough { min-width: 60px; }
