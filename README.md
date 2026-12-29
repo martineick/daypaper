@@ -22,7 +22,7 @@ that changes through the day.
 
 ## Features
 
-- Preview how a wallpaper looks at any time of day, or play the whole day.
+- Preview how a wallpaper looks at any time of day, or play it day after day in a loop.
 - See on the timeline when each image takes over.
 - Set a wallpaper right away, while Daypaper prepares the other images.
 - Fade gently from one image to the next, over the last 15 minutes before a change.

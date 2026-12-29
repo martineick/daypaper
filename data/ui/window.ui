@@ -250,7 +250,7 @@
                                     <child>
                                       <object class="GtkButton" id="play_button">
                                         <property name="icon-name">media-playback-start-symbolic</property>
-                                        <property name="tooltip-text" translatable="yes">Play the Whole Day</property>
+                                        <property name="tooltip-text" translatable="yes">Play Day After Day</property>
                                         <property name="valign">center</property>
                                         <signal name="clicked" handler="on_play_clicked"/>
                                         <style><class name="flat"/></style>

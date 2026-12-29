@@ -193,6 +193,7 @@ class Window(Adw.ApplicationWindow):
             # Not the slider: it is hidden for a moment when the layout changes with the
             # window's size, and that would end the animation.
             widget=self, value_from=0, value_to=1440, duration=_PLAY_TIME,
+            repeat_count=0,  # day after day, until it is paused
             easing=Adw.Easing.LINEAR, target=Adw.CallbackAnimationTarget.new(self._on_playing),
             # Not decoration: it is what the button is for.
             follow_enable_animations_setting=False)
@@ -512,7 +513,7 @@ class Window(Adw.ApplicationWindow):
         playing = self._is_playing()
         self.play_button.set_icon_name(
             'media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
-        self.play_button.set_tooltip_text(_('Pause') if playing else _('Play the Whole Day'))
+        self.play_button.set_tooltip_text(_('Pause') if playing else _('Play Day After Day'))
         self._update_time()
 
     @Gtk.Template.Callback()
