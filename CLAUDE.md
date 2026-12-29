@@ -38,6 +38,14 @@ New Python modules must be added to `sources` in `meson.build`, UI files to `dat
 
 **Background process.** `daypaper --background` runs `background.py`, a separate `Gio.Application` started through a D-Bus service file (so that it outlives the window) and at login through the Background portal. The two processes share only GSettings: `current` is the wallpaper in use, and `shown` the picture last given to the desktop. Each minute it compares the clock with the schedule, which handles suspend, daylight saving and time zone changes without special cases. It quits when nothing needs changing. It must not import GTK; the launcher checks for `--background` before GTK is loaded, and a test guards this.
 
+## Look
+
+The interface is ordinary libadwaita, and must look untouched on GNOME. On KDE (`XDG_CURRENT_DESKTOP`), `kde.py` dresses it up: it reads the user's `kdeglobals` colours and font through the Settings portal, turns them into libadwaita's CSS variables, and loads `data/kde.css` for the shapes and `data/breeze` as the icon theme. Colours belong in `kde.py`, shapes in `kde.css`. An incomplete colour scheme falls back to Breeze as a whole, since mixing the two could make text unreadable.
+
+Test it without KDE by giving `tests/fake_portal.py` a `kde=FILE.colors` argument (the KDE Flatpak runtime has Breeze's in `share/color-schemes`) and setting `XDG_CURRENT_DESKTOP=KDE`, in an isolated `dbus-run-session`. SIGUSR1 switches to the next scheme.
+
+Breakpoint handlers run during GTK's layout, where size changes are ignored, so they must defer them (see `Window._set_narrow`).
+
 ## Portal constraints
 
 - All contact with the desktop goes through `portal.py`. Don't use `org.gnome.desktop.*` settings directly: a missing schema aborts the process on other desktops, and the sandbox hides them.

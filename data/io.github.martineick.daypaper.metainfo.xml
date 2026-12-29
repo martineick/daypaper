@@ -25,20 +25,33 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.1/docs/screenshots/preview-day.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/preview-day.png</image>
       <caption>Preview a wallpaper at any time of day</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.1/docs/screenshots/preview-evening.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/preview-evening.png</image>
       <caption>The same wallpaper in the evening, in dark style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.1/docs/screenshots/library.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/library.png</image>
       <caption>Switch between converted wallpapers</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.2/docs/screenshots/kde-style.png</image>
+      <caption>A preview of the style used on KDE Plasma</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Follows your colours, font and style on KDE Plasma</li>
+          <li>Larger previews and thumbnails, which adapt to the size of the window</li>
+          <li>Clearer marking of the current wallpaper, and a clearer button to stop it</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1" date="2026-12-29">
       <description>
         <ul>

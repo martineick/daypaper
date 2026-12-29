@@ -29,8 +29,15 @@ that changes through the day.
 
 Daypaper changes the wallpaper through the desktop's
 [wallpaper portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Wallpaper.html).
-It is developed on GNOME. KDE Plasma has the portal too, but Daypaper hasn't been
-tested there yet. On desktops without the portal, Daypaper can't set wallpapers.
+On desktops without the portal, Daypaper can't set wallpapers.
+
+It is developed on GNOME. On KDE Plasma it takes on your colours, font and Breeze
+style, but it has only been tested with a simulated KDE desktop so far. If you use
+Plasma, [tell me how it works](https://github.com/martineick/daypaper/issues).
+
+<p align="center">
+  <img src="docs/screenshots/kde-style.png" width="66%" alt="Preview of the style used on KDE Plasma, light and dark">
+</p>
 
 ## Install
 
@@ -97,5 +104,8 @@ Copyright © 2026 Martin Eick
 Daypaper is free software: you can redistribute it and/or modify it under the
 terms of the [GNU General Public License](LICENSE), version 3 or any later version.
 It comes with no warranty.
+
+The icons used on KDE Plasma come from [Breeze](data/breeze/README), by Uri Herrera and
+others, under the LGPL 3 or later.
 
 This app was vibe coded with Claude Code.
