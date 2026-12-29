@@ -4,6 +4,8 @@ package = custom_target('package', output: 'package', build_by_default: true,
     meson.project_source_root() / 'src', '@OUTPUT@'])
 test('engine', python, args: files('test_engine.py'), depends: package,
   env: {'DAYPAPER_PATH': meson.current_build_dir() / 'package', 'PYTHONDONTWRITEBYTECODE': '1'})
+test('kde', python, args: files('test_kde.py'), depends: package,
+  env: {'DAYPAPER_PATH': meson.current_build_dir() / 'package', 'PYTHONDONTWRITEBYTECODE': '1'})
 schemas = custom_target('schemas', output: 'gschemas.compiled',
   depend_files: files('../data' / app_id + '.gschema.xml'),
   command: [find_program('glib-compile-schemas'), '--targetdir', '@OUTDIR@',

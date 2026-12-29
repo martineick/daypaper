@@ -1,15 +1,27 @@
 """A stand-in for the desktop's portals. Logs requests to standard output.
 
-    fake_portal.py allow|deny|no-autostart|missing [dark]
+    fake_portal.py allow|deny|no-autostart|missing [dark] [kde=FILE.colors ...]
+
+With kde, it shares a KDE colour scheme as KDE's portal does. SIGUSR1 moves on
+to the next scheme.
 """
 
+import configparser
 import json
 import os
+import signal
 import sys
 
 from gi.repository import Gio, GLib
 
 MODE, DARK = sys.argv[1], 'dark' in sys.argv[2:]
+SCHEMES = []
+for argument in sys.argv[2:]:
+    if argument.startswith('kde='):
+        scheme = configparser.ConfigParser(interpolation=None, strict=False)
+        scheme.optionxform = str
+        scheme.read(argument[4:])
+        SCHEMES.append(scheme)
 NAME, PATH = 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop'
 XML = '''<node>
 <interface name="org.freedesktop.portal.Wallpaper"><method name="SetWallpaperFile">
@@ -28,13 +40,37 @@ def log(**values):
     print(json.dumps(values), flush=True)
 
 
+def read(namespace, key):
+    if key == 'color-scheme':
+        return GLib.Variant('u', 1 if is_dark() else 2)
+    group = namespace.removeprefix('org.kde.kdeglobals.')
+    if SCHEMES and group != namespace and SCHEMES[0].has_option(group, key):
+        return GLib.Variant('s', SCHEMES[0][group][key])
+    return None
+
+
+def is_dark():
+    if not SCHEMES:
+        return DARK
+    return int(SCHEMES[0]['Colors:Window']['BackgroundNormal'].split(',')[0]) < 128
+
+
+def next_scheme(bus):
+    SCHEMES.pop(0)
+    for namespace, key in (('org.kde.kdeglobals.General', 'ColorScheme'),
+                           ('org.freedesktop.appearance', 'color-scheme')):
+        bus.emit_signal(None, PATH, 'org.freedesktop.portal.Settings', 'SettingChanged',
+                        GLib.Variant('(ssv)', (namespace, key, read(namespace, key))))
+    return GLib.SOURCE_CONTINUE
+
+
 def on_call(bus, sender, _path, _interface, method, parameters, invocation):
     values = parameters.unpack()
     if method == 'Read':
-        if values[1] == 'color-scheme':
+        value = read(*values)
+        if value:
             # Read wraps the value twice, as the real portal does.
-            value = GLib.Variant('v', GLib.Variant('v', GLib.Variant('u', 1 if DARK else 2)))
-            invocation.return_value(GLib.Variant.new_tuple(value))
+            invocation.return_value(GLib.Variant('(v)', (GLib.Variant('v', value),)))
         else:
             invocation.return_dbus_error('org.freedesktop.portal.Error.NotFound', 'No setting')
         return
@@ -58,6 +94,8 @@ def on_call(bus, sender, _path, _interface, method, parameters, invocation):
 
 
 def on_bus(bus, _name):
+    if SCHEMES:
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, next_scheme, bus)
     for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
         if MODE != 'missing' or interface.name.endswith('Settings'):
             bus.register_object(PATH, interface, on_call, None, None)

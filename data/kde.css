@@ -1,0 +1,99 @@
+/* Shapes in the manner of KDE's Breeze. Colours are set by kde.py.
+   Loaded only on KDE Plasma. */
+
+:root {
+  --window-radius: 5px;
+  --dialog-radius: 5px;
+  --popover-radius: 5px;
+  --card-radius: 5px;
+}
+
+/* Title bar */
+headerbar {
+  min-height: 46px;
+  background: var(--headerbar-bg-color);
+  border-bottom: 1px solid var(--kde-border-color);
+}
+/* Adwaita adds space around a title bar that shares its area with a banner. */
+toolbarview > .top-bar .collapse-spacing { padding: 0; }
+toolbarview > .top-bar .collapse-spacing > headerbar { min-height: 46px; padding-top: 0; padding-bottom: 0; }
+headerbar:backdrop { background: var(--headerbar-backdrop-color); }
+headerbar .title { font-weight: normal; }
+windowcontrols > button { min-width: 18px; padding: 4px; margin: 0; }
+windowcontrols > button > image { background: none; padding: 3px; border-radius: 100%; }
+windowcontrols > button:hover > image {
+  color: var(--headerbar-bg-color);
+  background: var(--headerbar-fg-color);
+}
+windowcontrols > button.close:hover > image { color: white; background: rgb(218,68,83); }
+
+/* Buttons */
+button:not(.flat):not(.toggle):not(.image-button),
+button.pill,
+headerbar button.text-button {
+  min-height: 22px;
+  padding: 4px 12px;
+  border-radius: 5px;
+  font-weight: normal;
+  color: var(--kde-button-text-color);
+  background: var(--kde-button-color);
+  border: 1px solid var(--kde-border-color);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 8%);
+}
+button.suggested-action:not(.flat):not(.toggle):not(.image-button) {
+  background: var(--kde-default-color);
+  border-color: var(--accent-bg-color);
+}
+button:not(.flat):not(.toggle):not(.image-button):hover, button.pill:hover,
+headerbar button.text-button:hover { border-color: var(--accent-bg-color); }
+button:not(.flat):not(.toggle):not(.image-button):active, button.pill:active {
+  background: color-mix(in srgb, var(--accent-bg-color) 35%, var(--kde-button-color));
+}
+button.pill:not(.flat):not(.toggle):not(.image-button) { padding: 6px 18px; }
+button.flat, headerbar button.image-button { border-radius: 5px; }
+button.flat:hover, headerbar button.image-button:hover, headerbar menubutton > button:hover {
+  background: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-bg-color);
+}
+
+/* Lists and cards */
+list.boxed-list {
+  border-radius: 5px;
+  border: 1px solid var(--kde-border-color);
+  box-shadow: none;
+}
+list.boxed-list > row.activatable:hover {
+  background: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+}
+
+list.boxed-list > row:first-child { border-top-left-radius: 4px; border-top-right-radius: 4px; }
+list.boxed-list > row:last-child { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
+
+/* Time slider */
+scale > trough { min-height: 6px; border-radius: 3px; }
+scale > trough > highlight { min-height: 6px; border-radius: 3px; }
+scale > trough > slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: -7px;
+  background: var(--kde-button-color);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 45%, var(--window-bg-color));
+  box-shadow: 0 1px 1px rgb(0 0 0 / 15%);
+}
+scale > trough > slider:hover { border-color: var(--accent-bg-color); }
+
+/* The rest */
+progressbar > trough, progressbar > trough > progress { min-height: 6px; border-radius: 3px; }
+toggle-group, toggle-group > toggle { border-radius: 5px; }
+toast { border-radius: 5px; }
+.preview { border-radius: 5px; }
+.thumbnail { border-radius: 3px; }
+popover > contents { padding: 4px; border: 1px solid var(--kde-border-color); border-radius: 5px; }
+popover modelbutton, popover row { border-radius: 3px; }
+popover modelbutton:hover, popover modelbutton:selected {
+  background: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
+}
+dialog sheet { border-radius: 5px; }
+dialog headerbar { background: none; border-bottom: none; }
+toggle-group > toggle:checked { color: var(--kde-button-text-color); background: var(--kde-button-color); }
+toggle-group > toggle { font-weight: normal; }

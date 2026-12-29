@@ -132,7 +132,7 @@ class Window(Adw.ApplicationWindow):
         app_id = self.get_application().get_application_id()
         self._settings = Gio.Settings.new(app_id)
         self._settings.connect('changed::current', self._on_current_changed)
-        self._portal = portal.Portal(app_id)
+        self._portal = self.get_application().portal
         self._controller = wallpaper.Controller(app_id, self._settings, self._portal)
         self._settings.bind('window-width', self, 'default-width', Gio.SettingsBindFlags.DEFAULT)
         self._settings.bind('window-height', self, 'default-height', Gio.SettingsBindFlags.DEFAULT)

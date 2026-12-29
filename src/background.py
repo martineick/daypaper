@@ -29,7 +29,7 @@ class Background(Gio.Application):
         if not self._portal:
             self.hold()
             self._portal = portal.Portal(self._app_id)
-            self._portal.watch_dark(self.update)
+            self._portal.watch(portal.APPEARANCE, self.update)
             self._settings = Gio.Settings.new(self._app_id)
             self._settings.connect('changed::current', lambda *_args: self.update())
             # Checking the clock, rather than waiting for the next change, copes

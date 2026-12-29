@@ -1,5 +1,6 @@
 """The application."""
 
+import os
 from gettext import gettext as _
 
 import gi
@@ -9,12 +10,15 @@ gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from . import kde, portal  # noqa: E402
+
 
 class Application(Adw.Application):
     def __init__(self, application_id, version):
         super().__init__(application_id=application_id,
                          flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self._version = version
+        self.portal = None
         # Handled by the launcher, and listed here for --help.
         self.add_main_option('background', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              _('Change the wallpaper through the day, without a window'), None)
@@ -29,6 +33,11 @@ class Application(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        self.portal = portal.Portal(self.get_application_id())
+        if kde.is_kde():
+            data = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            self._style = kde.Style(self.portal, self.get_resource_base_path(),
+                                    os.path.join(data, 'breeze'))
         for name, callback, shortcuts in (
                 ('about', self._show_about, []),
                 ('quit', self._quit, ['<Control>q'])):

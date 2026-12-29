@@ -13,6 +13,8 @@ SUCCESS = 'success'
 DENIED = 'denied'            # refused by the user, or failed in the desktop
 UNAVAILABLE = 'unavailable'  # the desktop has no such portal
 
+APPEARANCE = 'org.freedesktop.appearance'  # settings shared by all desktops
+
 _BUS = 'org.freedesktop.portal.Desktop'
 _PATH = '/org/freedesktop/portal/desktop'
 _SETTINGS = 'org.freedesktop.portal.Settings'
@@ -120,10 +122,10 @@ class Portal:
             return default
 
     def is_dark(self):
-        return self.setting('org.freedesktop.appearance', 'color-scheme', 0) == 1
+        return self.setting(APPEARANCE, 'color-scheme', 0) == 1
 
-    def watch_dark(self, callback):
-        """Call `callback` whenever the light or dark preference may have changed."""
+    def watch(self, namespace, callback):
+        """Call `callback` whenever a setting in a namespace may have changed."""
         self._bus.signal_subscribe(
-            _BUS, _SETTINGS, 'SettingChanged', _PATH, 'org.freedesktop.appearance',
+            _BUS, _SETTINGS, 'SettingChanged', _PATH, namespace,
             Gio.DBusSignalFlags.NONE, lambda *_args: callback())

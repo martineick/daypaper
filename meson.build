@@ -1,4 +1,4 @@
-project('daypaper', version: '1.1', license: 'GPL-3.0-or-later', meson_version: '>= 1.0')
+project('daypaper', version: '1.2', license: 'GPL-3.0-or-later', meson_version: '>= 1.6')
 
 app_id = 'io.github.martineick.daypaper'
 prefix = get_option('prefix')
@@ -23,12 +23,15 @@ configure_file(input: 'src/daypaper.in', output: 'daypaper', configuration: conf
 
 sources = files(
   'src/__init__.py', 'src/background.py', 'src/convert.py', 'src/day.py', 'src/heif.py',
-  'src/library.py', 'src/main.py', 'src/metadata.py', 'src/portal.py', 'src/solar.py',
-  'src/wallpaper.py', 'src/window.py', 'src/worker.py')
+  'src/kde.py', 'src/library.py', 'src/main.py', 'src/metadata.py', 'src/portal.py',
+  'src/solar.py', 'src/wallpaper.py', 'src/window.py', 'src/worker.py')
 install_data(sources, install_dir: pkgdatadir / 'daypaper')
 
 gnome.compile_resources(app_id, 'data' / app_id + '.gresource.xml',
   source_dir: 'data', gresource_bundle: true, install: true, install_dir: pkgdatadir)
+
+# Used on KDE Plasma only. Not in the usual icon folder, so that no other app sees it.
+install_subdir('data/breeze', install_dir: pkgdatadir)
 
 desktop = configure_file(input: 'data' / app_id + '.desktop.in', output: app_id + '.desktop',
   configuration: config, install: true, install_dir: datadir / 'applications')
