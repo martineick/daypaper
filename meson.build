@@ -22,7 +22,7 @@ configure_file(input: 'src/daypaper.in', output: 'daypaper', configuration: conf
   install: true, install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 
 sources = files(
-  'src/__init__.py', 'src/background.py', 'src/blend.py', 'src/conversion.py', 'src/convert.py', 'src/day.py', 'src/heif.py',
+  'src/__init__.py', 'src/background.py', 'src/blend.py', 'src/cities.py', 'src/conversion.py', 'src/convert.py', 'src/day.py', 'src/heif.py',
   'src/kde.py', 'src/library.py', 'src/main.py', 'src/metadata.py', 'src/mix.py', 'src/portal.py',
   'src/preferences.py', 'src/previews.py', 'src/solar.py', 'src/wallpaper.py', 'src/window.py', 'src/worker.py')
 install_data(sources, install_dir: pkgdatadir / 'daypaper')
@@ -32,6 +32,7 @@ gnome.compile_resources(app_id, 'data' / app_id + '.gresource.xml',
 
 # Used on KDE Plasma only. Not in the usual icon folder, so that no other app sees it.
 install_subdir('data/breeze', install_dir: pkgdatadir)
+install_subdir('data/cities', install_dir: pkgdatadir)
 
 desktop = configure_file(input: 'data' / app_id + '.desktop.in', output: app_id + '.desktop',
   configuration: config, install: true, install_dir: datadir / 'applications')

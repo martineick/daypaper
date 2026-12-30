@@ -41,7 +41,8 @@ def sun_position(when, latitude, longitude):
     return math.degrees(altitude), math.degrees(azimuth) % 360
 
 
-def _vector(altitude, azimuth):
+def vector(altitude, azimuth):
+    """Return the direction as x, y, z. Works for latitude and longitude too."""
     a, z = math.radians(altitude), math.radians(azimuth)
     return math.cos(a) * math.cos(z), math.cos(a) * math.sin(z), math.sin(a)
 
@@ -51,12 +52,12 @@ def day_entries(entries, latitude, longitude, midnight):
 
     `midnight` is when the day starts: a naive local time, or one with a ZoneInfo.
     """
-    targets = [(_vector(a, z), image) for a, z, image in entries]
+    targets = [(vector(a, z), image) for a, z, image in entries]
     result = []
     for minute in range(0, 24 * 60, _STEP):
         # Wall-clock arithmetic, so times are right on days clocks change.
         when = (midnight + timedelta(minutes=minute)).astimezone(timezone.utc)
-        sun = _vector(*sun_position(when, latitude, longitude))
+        sun = vector(*sun_position(when, latitude, longitude))
         image = max(targets, key=lambda t: sum(x * y for x, y in zip(sun, t[0])))[1]
         if not result or result[-1][1] != image:
             result.append([minute * 60, image])
@@ -119,7 +120,8 @@ def _zone_table():
     return table
 
 
-def _resolve_alias(zone):
+def resolve_alias(zone):
+    """Return the current name of a time zone that has an old one, or None."""
     try:
         with open(os.path.join(_ZONEINFO, 'tzdata.zi'), encoding='utf-8') as file:
             for line in file:
@@ -145,7 +147,7 @@ def coordinates(zone=None):
     """Return the (latitude, longitude) of a time zone's main city."""
     zone = zone or zone_name()
     table = _zone_table()
-    text = table.get(zone) or table.get(_resolve_alias(zone))
+    text = table.get(zone) or table.get(resolve_alias(zone))
     if text:
         return _parse_coordinates(text)
     # Zones such as UTC have no city. Match the clock at a middling latitude.

@@ -1,0 +1,10 @@
+cities.zip lists cities with 1,000 inhabitants or more, in one text file for each
+time zone. Those with 15,000 or more are also in "world". Each line has the name,
+the name in plain letters if that differs, latitude and longitude, and in "world"
+the time zone.
+
+It comes from GeoNames, https://www.geonames.org/, under the Creative Commons
+Attribution 4.0 License, https://creativecommons.org/licenses/by/4.0/
+
+It was shortened with build-aux/cities.py, which drops parts of cities, rounds
+the coordinates and adds the names of countries and regions.

@@ -19,6 +19,7 @@
       <choices>
         <choice value="time-zone"/>
         <choice value="automatic"/>
+        <choice value="city"/>
         <choice value="manual"/>
       </choices>
       <default>'time-zone'</default>

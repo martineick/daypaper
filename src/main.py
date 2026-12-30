@@ -99,4 +99,8 @@ class Application(Adw.Application):
             website='https://github.com/martineick/daypaper',
             issue_url='https://github.com/martineick/daypaper/issues',
             comments=_('Use dynamic wallpapers from macOS on your desktop'))
+        dialog.add_legal_section('GeoNames', None, Gtk.License.CUSTOM, _(
+            'The list of cities comes from <a href="https://www.geonames.org/">GeoNames</a>, '
+            'under the <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons '
+            'Attribution 4.0 License</a>. It has been shortened.'))
         dialog.present(self.get_active_window())
