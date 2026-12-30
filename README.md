@@ -22,120 +22,104 @@ that changes through the day.
 
 ## Features
 
-- Preview how a wallpaper looks at any time of day, or play it day after day in a loop.
-- See on the timeline when each image takes over.
-- Set a wallpaper right away, while Daypaper prepares the other images.
-- Fade gently from one image to the next, over the last 15 minutes before a change.
-- Follow the clock, the sun, or light and dark style, just as the wallpaper was
-  made to.
-- Keep converted wallpapers, open them to see their day, and switch between them.
-- Fits in on your desktop: an Adwaita look on GNOME, and your own colours, font and
-  Breeze style on KDE Plasma.
+- Follows the clock, the sun, or light and dark style, just as the wallpaper was made to.
+- Previews any time of day, and plays the whole day.
+- Fades gently from one image to the next.
+- Keeps your wallpapers, so you can switch between them.
+- Fits in on GNOME, and on KDE Plasma with your own colours and font.
 
-## Find wallpapers
+## Why Daypaper?
 
-[Dynamic Wallpaper Club](https://www.dynamicwallpaper.club/) has many wallpapers made
-by its users. It isn't connected to Daypaper, and the wallpapers belong to the people
-who made them. HEIC wallpapers copied from a Mac work too.
+Other tools bring macOS wallpapers to Linux too. Most run in a terminal and leave you to
+set up the rest. Daypaper is a complete app: open a file, see the whole day, and set it.
 
-## Supported desktops
+| | Daypaper | [timewall][1] | [heic-to-dynamic-<br>gnome-wallpaper][2] | [HEIC for Linux][3] | [Plasma Dynamic<br>Wallpaper][4] |
+| --- | --- | --- | --- | --- | --- |
+| Graphical app | Yes | No | No | Yes | No |
+| Preview any time of day | Yes | No, runs through the images on your desktop | No | No | No |
+| Follows the clock | Yes | Yes | Yes | No | Yes |
+| Follows the sun where you are | Yes | Yes | No, fixed times | Yes | By dawn, noon and dusk |
+| Follows light and dark style | Yes | Yes | No | No | No |
+| Fades between images | Yes | No | Yes | No | No |
+| Desktops | GNOME, others with a wallpaper portal | Most | GNOME | GNOME | KDE Plasma |
 
-Daypaper changes the wallpaper through the desktop's
-[wallpaper portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Wallpaper.html).
-On desktops without the portal, Daypaper can't set wallpapers.
+[1]: https://github.com/bcyran/timewall
+[2]: https://github.com/fia0/heic-to-dynamic-gnome-wallpaper
+[3]: https://github.com/sudo-net/heic_for_linux
+[4]: https://github.com/dude297/plasma-dynamic-wallpaper
 
-It is developed on GNOME. On KDE Plasma it takes on your colours, font and Breeze
-style, but it has only been tested with a simulated KDE desktop so far. If you use
-Plasma, [tell me how it works](https://github.com/martineick/daypaper/issues).
+**When another one suits you better:**
 
-<p align="center">
-  <img src="docs/screenshots/kde-style.png" width="66%" alt="Preview of the style used on KDE Plasma, light and dark">
-</p>
+- **timewall** if you prefer the terminal, or your desktop has no wallpaper portal.
+- **heic-to-dynamic-gnome-wallpaper** if you want a wallpaper GNOME runs by itself, with
+  nothing in the background. Wallpapers that follow the sun then ignore your location and
+  the season.
+- **HEIC for Linux** if you want GNOME to switch between light and dark style with the sun.
+- **Plasma Dynamic Wallpaper** if you want a tool made and tested for KDE Plasma.
 
 ## Install
 
 1. [Download Daypaper](https://github.com/martineick/daypaper/releases/latest/download/daypaper.flatpak).
-2. Open the downloaded file. Your software app, such as GNOME Software or
-   Discover, shows Daypaper with an **Install** button.
+2. Open the file and press **Install** in your software app.
 3. Open Daypaper from your app menu.
 
-If the file doesn't open, install it from a terminal instead:
+If the file doesn't open, use a terminal:
 
     flatpak install --user ~/Downloads/daypaper.flatpak
 
-You need Flatpak, which most distributions include. If yours doesn't, see
-[flatpak.org/setup](https://flatpak.org/setup/). The first install also downloads
-the GNOME runtime from Flathub, which can take a few minutes. HEIC support is
-included.
+You need [Flatpak](https://flatpak.org/setup/), which most distributions include.
+Daypaper updates together with your other Flatpak apps.
 
-Daypaper then updates together with your other Flatpak apps, through your software app
-or `flatpak update`. If you have version 1.2 or older, uninstall it once and
-install the new file to start getting updates. Choose to keep the app's data, and your
-wallpapers will still be there. In a terminal:
+## Find wallpapers
 
-    flatpak uninstall --user io.github.martineick.daypaper
-    flatpak install --user ~/Downloads/daypaper.flatpak
+[Dynamic Wallpaper Club](https://www.dynamicwallpaper.club/) has many, made by its
+users. HEIC wallpapers copied from a Mac work too.
+
+## How it works
+
+1. **Open a HEIC file.** It holds several images and a schedule that says when each one
+   belongs. Without a schedule, the images are spread evenly over the day.
+2. **Set it as wallpaper.** Daypaper converts the images to JPEG, sized for your display
+   or in full. The one for right now comes first, so your desktop changes within seconds.
+3. **Close the window.** The picture keeps changing in the background, also after you log
+   in again.
+
+Press **Stop** before you choose another wallpaper elsewhere, or Daypaper will change it
+back. For the sun's position it uses your time zone's main city, or another city or
+location you choose in Preferences.
+
+## Supported desktops
+
+Your desktop must support the
+[wallpaper portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Wallpaper.html).
+Daypaper is developed on GNOME. KDE Plasma has only been tested in simulation so far, so
+[tell me how it works](https://github.com/martineick/daypaper/issues) if you use it.
 
 ## Build it yourself
 
-### Flatpak
-
-This should also work on ARM computers, though it hasn't been tested there:
+With Flatpak:
 
     git clone https://github.com/martineick/daypaper.git
     cd daypaper
     flatpak-builder --user --install --install-deps-from=flathub --force-clean \
       build-flatpak build-aux/flatpak/io.github.martineick.daypaper.yml
 
-### From source
-
-Daypaper needs GTK 4, libadwaita 1.8, PyGObject, Pillow and libheif 1.19 or newer
-with HEVC support. On Fedora, HEVC support is in `libheif-freeworld` from
-[RPM Fusion](https://rpmfusion.org/Configuration).
-
-Building also needs Meson, gettext, the GLib development tools,
-`desktop-file-validate`, `appstreamcli` and `dbus-run-session`.
+Or with Meson:
 
     meson setup build --prefix ~/.local
     meson install -C build
+    meson test -C build
 
-Uninstall with `ninja -C build uninstall`.
+This needs GTK 4, libadwaita 1.8, PyGObject, Pillow, gettext, the GLib development tools,
+`desktop-file-validate`, `appstreamcli`, `dbus-run-session`, and libheif 1.19 or newer
+with HEVC support. On Fedora, that is `libheif-freeworld` from
+[RPM Fusion](https://rpmfusion.org/Configuration).
 
-## How it works
+## Credits and license
 
-- Images are converted to sRGB JPEGs and kept in Daypaper's data folder. The one for
-  the current time comes first, so your desktop changes within a few seconds. You can
-  close the window while the rest is prepared.
-- Small previews of the last 8 files you opened are kept in the cache folder, so they
-  open at once the next time.
-- What counts is how a wallpaper is scheduled, not how many images it has. Two images
-  for light and dark follow your desktop's style. Images with a time or a position of
-  the sun change then. Images without either are spread evenly over the day.
-- While a wallpaper is in use, a small background process changes the picture at
-  the right times. It also starts when you log in. Your desktop asks for
-  permission the first time.
-- Daypaper can't tell when you choose another wallpaper elsewhere. Press **Stop**
-  next to the current wallpaper first, or it will be changed back at the next time
-  of day.
-- Before a change, Daypaper mixes the two images and updates the picture once a
-  minute. Wallpapers that don't say when their images belong switch directly. You
-  can turn fading off in Preferences.
-- Wallpapers that follow the sun use the main city of your time zone as the
-  location. In Preferences you can enter coordinates instead, or choose
-  **Automatic**. Only then does Daypaper ask your desktop for your location. It is
-  rounded to about 10 km and stays on your computer.
+The idea, design direction, research, feedback and testing are by Martin Eick. The code
+is written by Claude, with Claude Code.
 
-Run the tests with `meson test -C build`.
-
-## License
-
-Copyright © 2026 Martin Eick
-
-Daypaper is free software: you can redistribute it and/or modify it under the
-terms of the [GNU General Public License](LICENSE), version 3 or any later version.
-It comes with no warranty.
-
-The icons used on KDE Plasma come from [Breeze](data/breeze/README), by Uri Herrera and
-others, under the LGPL 3 or later.
-
-This app was vibe coded with Claude Code.
+Daypaper is free software under the [GNU GPL](LICENSE), version 3 or later. The icons
+used on KDE Plasma come from [Breeze](data/breeze/README), under the LGPL 3 or later.
+The list of cities comes from [GeoNames](data/cities/README), under CC BY 4.0.
