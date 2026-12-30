@@ -26,32 +26,43 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.1/docs/screenshots/preview-day.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.2/docs/screenshots/preview-day.png</image>
       <caption>Preview a wallpaper at any time of day</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.1/docs/screenshots/preview-evening.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.2/docs/screenshots/preview-evening.png</image>
       <caption>The same wallpaper in the evening, in dark style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.1/docs/screenshots/library.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.2/docs/screenshots/library.png</image>
       <caption>Converted wallpapers are kept in a list</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.1/docs/screenshots/preparing.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.2/docs/screenshots/preparing.png</image>
       <caption>Your desktop changes at once, while the other images are prepared</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.1/docs/screenshots/preferences.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.2/docs/screenshots/preferences.png</image>
       <caption>Choose how images change and which location to use</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.1/docs/screenshots/kde-style.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.6.2/docs/screenshots/kde-style.png</image>
       <caption>A preview of the style used on KDE Plasma</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.2" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Opening a preview no longer crashes on desktops without an accessibility service</li>
+          <li>Messages about wallpapers with names such as “Sun &amp; Moon” are no longer empty</li>
+          <li>A damaged wallpaper no longer keeps the others from being listed</li>
+          <li>Daypaper no longer waits forever if reading a file fails unexpectedly, and it says so when a file is missing</li>
+          <li>Files next to a wallpaper you open can’t affect Daypaper</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.1" date="2026-12-30">
       <description>
         <ul>
