@@ -3,6 +3,7 @@
 import locale
 import os
 import time
+from datetime import datetime
 from gettext import gettext as _
 from gettext import ngettext
 
@@ -10,10 +11,12 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import day, library, metadata, portal, preferences, previews, solar, wallpaper
 from .mix import Mix
+from .worker import Worker
 
 _RESOURCES = '/io/github/martineick/daypaper'
 _FIND_URL = 'https://www.dynamicwallpaper.club/'
 PREPARED = 'prepared'  # the notification about a conversion
+_THUMBNAIL_INTERVAL = 60  # seconds
 _PLAY_TIME = 18000  # milliseconds for a whole day
 _PLAY_BLEND = 600   # milliseconds a fade takes at least while playing
 # The same as part of the day, in seconds.
@@ -93,15 +96,39 @@ class WallpaperRow(Adw.ActionRow):
     def __init__(self, item, active, narrow):
         super().__init__()
         self.item = item
+        self._shown = None  # the arguments of show_images
         self.set_title(GLib.markup_escape_text(item.name))
         self.set_subtitle(f'{_kind_text(item.schedule.kind)} · '
                           f'{GLib.format_size(item.disk_size)}')
-        self.thumbnail.set_filename(item.thumbnail)
         # The same button is on every row, so say which wallpaper it is for.
         _set_accessible(self.delete_button, Gtk.AccessibleProperty.LABEL,
                         _('Delete “{}”').format(item.name))
         self.set_active(active)
         self.set_narrow(narrow)
+
+    def show_images(self, image, following, fraction):
+        """Show an image, or a mix of two, as day.mix_now returns them.
+
+        Returns the images whose small version is missing.
+        """
+        if self._shown == (image, following, fraction):
+            return []
+        pictures = {}
+        needed = {image, following} if fraction else {image}
+        for index in needed:
+            try:
+                pictures[index] = Gdk.Texture.new_from_filename(self.item.thumbnail_path(index))
+            except GLib.Error:
+                pass
+        if len(pictures) == len(needed):
+            self._shown = image, following, fraction
+        if fraction and len(pictures) == 2:
+            self.thumbnail.set_paintable(Mix(pictures[image], pictures[following], fraction))
+        elif image in pictures:
+            self.thumbnail.set_paintable(pictures[image])
+        elif not self.thumbnail.get_paintable():
+            self.thumbnail.set_filename(self.item.thumbnail)
+        return sorted(needed - pictures.keys())
 
     def set_active(self, active):
         self.active_mark.set_visible(active)
@@ -195,6 +222,8 @@ class Window(Adw.ApplicationWindow):
         self._conversion_handlers = []
         self._converting_row = None
         self._deleting = {}
+        self._thumbnail_worker = None
+        self._thumbnails_tried = set()
         self._narrow = False
         self._play_start = 0
 
@@ -234,6 +263,11 @@ class Window(Adw.ApplicationWindow):
         if not self._conversion:
             library.clean_up()
         self._show_library()
+        self._thumbnail_timer = GLib.timeout_add_seconds(
+            _THUMBNAIL_INTERVAL, self._on_thumbnail_interval)
+        self._style_handler = Adw.StyleManager.get_default().connect(
+            'notify::dark', self._update_thumbnails)
+        self.navigation.connect('notify::visible-page', self._update_thumbnails)
         preferences.refresh_location(self._portal, self._settings)
 
     def _on_active_changed(self, *_args):
@@ -276,11 +310,48 @@ class Window(Adw.ApplicationWindow):
             row.connect('activated', self._on_row_activated)
             row.delete_button.connect('clicked', self._on_delete, row)
             self.library_list.append(row)
+        self._update_thumbnails()
         used = bool(items or converting)
         self.home_stack.set_visible_child_name('library' if used else 'empty')
         self.home_open_button.set_visible(used)
         if focused:
             self._focus_row(*focused)
+
+    def _on_thumbnail_interval(self):
+        self._update_thumbnails()
+        return GLib.SOURCE_CONTINUE
+
+    def _update_thumbnails(self, *_args):
+        """Let each wallpaper look as it would on the desktop now."""
+        rows = [row for row in self.library_list if row is not self._converting_row]
+        if not rows or self.navigation.get_visible_page() is self.preview_page:
+            return  # done when the list is back
+        solar.follow_zone()
+        now, dark = datetime.now(), self._portal.is_dark()
+        place = solar.chosen_place(self._settings)
+        mixing = self._settings.get_boolean('blend')
+        missing = []
+        for row in rows:
+            image, following, fraction = day.mix_now(row.item.schedule, now, dark, place)
+            for index in row.show_images(image, following, fraction if mixing else 0):
+                target = row.item.thumbnail_path(index)
+                if target not in self._thumbnails_tried:
+                    missing.append((row.item.image_path(index), target))
+        if missing and not self._thumbnail_worker:
+            self._make_thumbnails(missing)
+
+    def _make_thumbnails(self, missing):
+        """For older wallpapers, which have a small version of only one image."""
+        def on_event(_event):
+            self._thumbnail_worker = None
+            self._update_thumbnails()
+
+        self._thumbnails_tried.update(target for _source, target in missing)
+        try:
+            self._thumbnail_worker = Worker(
+                ['thumbnails', *(path for pair in missing for path in pair)], on_event)
+        except GLib.Error:
+            pass  # the list shows what it has
 
     def _focused_row(self):
         """Return the (position, wallpaper ID) of the row with the keyboard focus."""
@@ -525,6 +596,7 @@ class Window(Adw.ApplicationWindow):
             self.time_scale.add_mark(start / 60, Gtk.PositionType.BOTTOM, None)
 
     def _on_preferences_changed(self, *_args):
+        self._update_thumbnails()
         if self._schedule and self._schedule.is_dynamic:
             self._load_entries()
             self._update_time()
@@ -688,6 +760,10 @@ class Window(Adw.ApplicationWindow):
             if self._conversion:  # it carries on without the window
                 self._conversion.disconnect(handler)
         self._close_preview()
+        GLib.source_remove(self._thumbnail_timer)
+        Adw.StyleManager.get_default().disconnect(self._style_handler)
+        if self._thumbnail_worker:
+            self._thumbnail_worker.cancel()
         for item in list(self._deleting.values()):
             if item:
                 self._on_delete_final(None, item)

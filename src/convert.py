@@ -6,6 +6,7 @@ kept out of the interface's process. Progress is reported as JSON lines.
     python3 -m daypaper.convert preview FILE FOLDER
     python3 -m daypaper.convert preview-stored WALLPAPER-FOLDER FOLDER
     python3 -m daypaper.convert convert FILE FOLDER WIDTHxHEIGHT[,...]|original [IMAGE]
+    python3 -m daypaper.convert thumbnails IMAGE TARGET [IMAGE TARGET ...]
     python3 -m daypaper.convert blend FIRST SECOND FRACTION TARGET
 """
 
@@ -21,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from . import day, metadata
+from . import day, library, metadata
 from .heif import HeifError, HeifFile
 
 _PREVIEW_WIDTH = 1280
@@ -125,6 +126,15 @@ def _read_info(source, folder):
     return schedule, size
 
 
+def _open_small(path, width):
+    """Read a converted image, shrunk to a width unless it is smaller."""
+    with Image.open(path) as image:
+        width = min(image.width, width)
+        # Lets the JPEG decoder do most of the shrinking.
+        image.draft('RGB', (width, round(image.height * width / image.width)))
+        return _shrink(image.convert('RGB'), width / image.width, 2.0)
+
+
 def _preview_path(folder, index):
     return os.path.join(folder, f'{index}.jpg')
 
@@ -172,17 +182,23 @@ def preview_stored(wallpaper, folder):
     def make(missing):
         for index in missing:
             try:
-                with Image.open(os.path.join(wallpaper, names[index])) as image:
-                    width = min(image.width, _PREVIEW_WIDTH)
-                    # Lets the JPEG decoder do most of the shrinking.
-                    image.draft('RGB', (width, round(image.height * width / image.width)))
-                    small = _shrink(image.convert('RGB'), width / image.width, 2.0)
+                small = _open_small(os.path.join(wallpaper, names[index]), _PREVIEW_WIDTH)
             except OSError as error:
                 raise HeifError('damaged', str(error)) from error
             _save(small, _preview_path(folder, index), quality=85)
             yield index, None
 
     _report_previews(schedule, folder, make)
+
+
+def thumbnails(paths):
+    """Make small versions of converted images, for wallpapers that lack them."""
+    for source, target in zip(paths[::2], paths[1::2]):
+        try:
+            _save(_open_small(source, _THUMBNAIL_WIDTH), target, quality=85)
+        except OSError:
+            pass  # the others may still work, and the list can do without
+    _report('done')
 
 
 def convert(source, folder, displays, first=None):
@@ -202,9 +218,10 @@ def convert(source, folder, displays, first=None):
         image = heif.decode(
             index, lambda image: _shrink(image, cover_scale(image.size, displays)))
         image.save(os.path.join(folder, names[index]), quality=95, subsampling=0)
+        small = _shrink(image, _THUMBNAIL_WIDTH / image.width)
+        small.save(os.path.join(folder, library.thumbnail_name(index)), quality=85)
         if index == images[len(images) // 2]:
-            _shrink(image, _THUMBNAIL_WIDTH / image.width).save(
-                os.path.join(folder, 'thumbnail.jpg'), quality=85)
+            small.save(os.path.join(folder, 'thumbnail.jpg'), quality=85)
 
     for done, (index, _result) in enumerate(_decode_all(source, order, work), 1):
         _report('progress', done=done, total=len(images), index=index,
@@ -238,6 +255,8 @@ def main(arguments):
             preview(arguments[1], arguments[2])
         elif arguments[0] == 'preview-stored':
             preview_stored(arguments[1], arguments[2])
+        elif arguments[0] == 'thumbnails':
+            thumbnails(arguments[1:])
         elif arguments[0] == 'blend':
             blend(arguments[1], arguments[2], float(arguments[3]), arguments[4])
         else:

@@ -19,6 +19,10 @@ def _root():
     return os.path.join(GLib.get_user_data_dir(), 'daypaper', 'wallpapers')
 
 
+def thumbnail_name(index):
+    return f'thumbnail-{index + 1:02}.jpg'
+
+
 def write(path, text):
     """Replace a file in one step, so nothing ever reads half of it."""
     descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.')
@@ -48,6 +52,10 @@ class Wallpaper:
     @property
     def thumbnail(self):
         return os.path.join(self.folder, 'thumbnail.jpg')
+
+    def thumbnail_path(self, index):
+        """Where the small version of one image is, once it was made."""
+        return os.path.join(self.folder, thumbnail_name(index))
 
     def image_path(self, index):
         return os.path.join(self.folder, self.images[index])

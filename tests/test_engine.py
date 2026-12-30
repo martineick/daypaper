@@ -408,6 +408,32 @@ class Files(unittest.TestCase):
         self.assertIsNone(library.find(wallpaper.id))
         self.assertIsNone(library.find(''))
 
+    def test_thumbnails(self):
+        from PIL import Image
+        self.make(self.colours, xmp('h24', CLOCK))
+        with mock.patch.object(convert, '_THUMBNAIL_WIDTH', 40):
+            self.run_worker('convert', self.path, self.folder, 'original')
+            names = [library.thumbnail_name(index) for index in range(3)]
+            made = [os.path.join(self.folder, name) for name in names]
+            images = [os.path.join(self.folder, f'{index + 1:02}.jpg') for index in range(3)]
+
+            def check():
+                for path, colour in zip(made, self.colours):
+                    with Image.open(path) as image:
+                        self.assertEqual(image.width, 40)
+                        for got, wanted in zip(image.getpixel((20, 10)), colour):
+                            self.assertAlmostEqual(got, wanted, delta=8)
+            check()
+            # For older wallpapers. One that can't be made doesn't stop the others.
+            for path in made:
+                os.unlink(path)
+            pairs = [path for pair in zip(images, made) for path in pair]
+            self.assertEqual(
+                self.run_worker('thumbnails', 'missing.jpg', os.path.join(self.folder, 'x.jpg'),
+                                *pairs), (0, [{'event': 'done'}]))
+            check()
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'x.jpg')))
+
     def test_interrupted_while_storing(self):
         for step in ('daypaper.library.write', 'os.rename', 'os.chmod'):
             folder = library.partial_folder()
