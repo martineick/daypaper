@@ -26,32 +26,43 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.2/docs/screenshots/preview-day.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.5.0/docs/screenshots/preview-day.png</image>
       <caption>Preview a wallpaper at any time of day</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.2/docs/screenshots/preview-evening.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.5.0/docs/screenshots/preview-evening.png</image>
       <caption>The same wallpaper in the evening, in dark style</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.2/docs/screenshots/library.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.5.0/docs/screenshots/library.png</image>
       <caption>Switch between converted wallpapers</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.2/docs/screenshots/preparing.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.5.0/docs/screenshots/preparing.png</image>
       <caption>Your desktop changes at once, while the other images are prepared</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.2/docs/screenshots/preferences.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.5.0/docs/screenshots/preferences.png</image>
       <caption>Choose how images change and which location to use</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.4.2/docs/screenshots/kde-style.png</image>
+      <image>https://raw.githubusercontent.com/martineick/daypaper/v1.5.0/docs/screenshots/kde-style.png</image>
       <caption>A preview of the style used on KDE Plasma</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.5.0" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Choose a city as the location for wallpapers that follow the sun, and search among about 159,000 places without a network</li>
+          <li>After you log in, Daypaper waits 10 seconds before it changes the wallpaper, so that your desktop can settle first</li>
+          <li>Screen readers say which wallpaper a button belongs to, which one is in use, and when a preview is ready</li>
+          <li>The keyboard focus stays in place when the list of wallpapers changes, and large text fits better</li>
+          <li>Fading between images takes less work</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.2" date="2026-12-30">
       <description>
         <ul>
