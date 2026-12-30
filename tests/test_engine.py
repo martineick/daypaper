@@ -20,7 +20,7 @@ sys.path.insert(0, os.environ.get('DAYPAPER_PATH', ''))
 
 from gi.repository import GLib  # noqa: E402
 
-from daypaper import convert, day, heif, library, metadata, previews, solar  # noqa: E402
+from daypaper import convert, day, heif, library, metadata, previews, solar, worker  # noqa: E402
 from daypaper.heif import HeifError, HeifFile  # noqa: E402
 
 from fixtures import make_heic, xmp  # noqa: E402
@@ -350,6 +350,45 @@ class Loading(unittest.TestCase):
         self.assertEqual(len(FakeWorker.runs), 1)
 
 
+class Starting(unittest.TestCase):
+    """The converter as a process of its own."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def run_worker(self):
+        events, loop = [], GLib.MainLoop()
+
+        def on_event(event):
+            events.append(event)
+            loop.quit()
+        worker.Worker(['thumbnails'], on_event)
+        timer = GLib.timeout_add_seconds(20, loop.quit)
+        loop.run()
+        if events:
+            GLib.source_remove(timer)
+        return events
+
+    def test_ignores_modules_in_the_current_folder(self):
+        with open(os.path.join(self.folder, 'json.py'), 'w') as file:
+            file.write('raise SystemExit')
+        self.addCleanup(os.chdir, os.getcwd())
+        path = [os.path.abspath(entry) for entry in sys.path]
+        os.chdir(self.folder)
+        with mock.patch.object(sys, 'path', path):
+            self.assertEqual(self.run_worker(), [{'event': 'done'}])
+
+    def test_half_a_line(self):
+        program = os.path.join(self.folder, 'python')
+        with open(program, 'w') as file:
+            file.write('#!/bin/sh\nprintf \'{"event": "ima\'\n')
+        os.chmod(program, 0o755)
+        with mock.patch.object(sys, 'executable', program):
+            self.assertEqual(self.run_worker(), [{'event': 'error', 'code': 'crashed'}])
+
+
 class Files(unittest.TestCase):
     colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)]
 
@@ -454,6 +493,28 @@ class Files(unittest.TestCase):
                        'transition': 'short', 'signature': '[]',
                        'slideshow': 'wallpaper-0.xml'}, file)
         self.assertEqual(library.find('old').images[2], '03.jpg')
+
+    def test_skips_damaged_wallpapers(self):
+        folder = os.path.join(library._root(), 'damaged')
+        os.makedirs(folder)
+        self.addCleanup(shutil.rmtree, folder)
+        good = {'name': 'x', 'source': ['x', 1], 'schedule': Day.clock.to_dict(),
+                'images': {'0': '01.jpg', '1': '02.jpg', '2': '03.jpg'}}
+        open(os.path.join(folder, 'thumbnail.jpg'), 'w').close()
+        empty = metadata.Schedule(metadata.CLOCK).to_dict()
+        for change, usable in (({}, True), ([], False), (None, False), ({'images': []}, False),
+                               ({'schedule': 'x'}, False), ({'schedule': empty}, False),
+                               ({'images': {'0': '01.jpg'}}, False), ({'name': 5}, False),
+                               ({'images': dict.fromkeys('012', '../x.jpg')}, False)):
+            data = good | change if isinstance(change, dict) else change
+            with open(os.path.join(folder, 'info.json'), 'w') as file:
+                json.dump(data, file)
+            self.assertEqual(library.find('damaged') is not None, usable, change)
+            self.assertEqual(len(library.wallpapers()), usable, change)
+
+    def test_missing_file(self):
+        code, events = self.run_worker('preview', self.path, self.folder)
+        self.assertEqual((code, events[-1]['code']), (1, 'write'))
 
     def test_disk_full(self):
         self.make(self.colours)

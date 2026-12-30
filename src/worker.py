@@ -21,7 +21,9 @@ class Worker:
         package = os.path.dirname(os.path.abspath(__file__))
         launcher.setenv('PYTHONPATH', os.path.dirname(package), True)
         self._process = launcher.spawnv(
-            [sys.executable, '-m', f'{__package__}.convert', *arguments])
+            # Without -P, Python would also run modules from the current folder, which
+            # may be the one with the downloaded files.
+            [sys.executable, '-P', '-m', f'{__package__}.convert', *arguments])
         self._stream = Gio.DataInputStream.new(self._process.get_stdout_pipe())
         self._read()
 
@@ -38,11 +40,12 @@ class Worker:
     def _on_line(self, stream, result):
         try:
             line, _length = stream.read_line_finish_utf8(result)
-        except GLib.Error:
-            line = None
+            event = json.loads(line) if line is not None else None
+        except (GLib.Error, ValueError):  # a crash can leave half a line
+            event = None
         if self._cancelled:
             return
-        event = {'event': 'error', 'code': 'crashed'} if line is None else json.loads(line)
+        event = event or {'event': 'error', 'code': 'crashed'}
         final = event['event'] in ('done', 'error')
         if final:
             self._process.wait()

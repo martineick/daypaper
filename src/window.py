@@ -222,6 +222,7 @@ class Window(Adw.ApplicationWindow):
         self._conversion_handlers = []
         self._converting_row = None
         self._deleting = {}
+        self._closed = False
         self._thumbnail_worker = None
         self._thumbnails_tried = set()
         self._narrow = False
@@ -324,10 +325,13 @@ class Window(Adw.ApplicationWindow):
     def _update_thumbnails(self, *_args):
         """Let each wallpaper look as it would on the desktop now."""
         rows = [row for row in self.library_list if row is not self._converting_row]
-        if not rows or self.navigation.get_visible_page() is self.preview_page:
+        if self._closed or not rows or self.navigation.get_visible_page() is self.preview_page:
             return  # done when the list is back
         solar.follow_zone()
-        now, dark = datetime.now(), self._portal.is_dark()
+        # Asking the desktop takes a moment, so only do it if it matters.
+        dark = (any(row.item.schedule.kind == metadata.APPEARANCE for row in rows)
+                and self._portal.is_dark())
+        now = datetime.now()
         place = solar.chosen_place(self._settings)
         mixing = self._settings.get_boolean('blend')
         missing = []
@@ -406,7 +410,7 @@ class Window(Adw.ApplicationWindow):
 
     def _toast(self, title):
         self.toasts.dismiss_all()  # only the latest message matters
-        self.toasts.add_toast(Adw.Toast(title=title))
+        self.toasts.add_toast(Adw.Toast(title=title, use_markup=False))
 
     def _on_delete(self, _button, row):
         item = row.item
@@ -437,7 +441,7 @@ class Window(Adw.ApplicationWindow):
             if result != portal.SUCCESS:
                 self._show_library()
                 self._toast(_('“{}” is still your wallpaper, so it wasn’t deleted')
-                            .format(GLib.markup_escape_text(item.name)))
+                            .format(item.name))
 
         application.hold()  # finish even if the window is closed
         self._controller.delete(item, on_deleted)
@@ -487,9 +491,12 @@ class Window(Adw.ApplicationWindow):
         self._load_previews('preview', path, path)
 
     def _load_previews(self, command, source, key):
-        self._preview_worker = previews.Loader(
-            [command, source, previews.folder(key)], Gdk.Texture.new_from_filename,
-            self._on_preview_event)
+        try:
+            self._preview_worker = previews.Loader(
+                [command, source, previews.folder(key)], Gdk.Texture.new_from_filename,
+                self._on_preview_event)
+        except (OSError, GLib.Error):
+            self._show_error('crashed')
 
     def _show_preview(self, name, file=None, item=None):
         """Go to the preview, which fills up as the images arrive."""
@@ -563,6 +570,11 @@ class Window(Adw.ApplicationWindow):
 
     def _announce(self, *texts):
         """Tell screen readers what appeared. Toasts do this by themselves."""
+        context = self.get_at_context()
+        # What GTK uses when the desktop has no accessibility service. It can't
+        # announce anything, and GTK crashes when it is asked to.
+        if context and context.__gtype__.name == 'GtkTestATContext':
+            return
         self.announce('\n'.join(text for text in texts if text),
                       Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
@@ -760,8 +772,10 @@ class Window(Adw.ApplicationWindow):
             if self._conversion:  # it carries on without the window
                 self._conversion.disconnect(handler)
         self._close_preview()
-        GLib.source_remove(self._thumbnail_timer)
-        Adw.StyleManager.get_default().disconnect(self._style_handler)
+        if not self._closed:
+            self._closed = True
+            GLib.source_remove(self._thumbnail_timer)
+            Adw.StyleManager.get_default().disconnect(self._style_handler)
         if self._thumbnail_worker:
             self._thumbnail_worker.cancel()
         for item in list(self._deleting.values()):

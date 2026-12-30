@@ -13,6 +13,8 @@ from gi.repository import GLib
 from . import metadata
 
 _PARTIAL = '.partial-'
+# What reading a damaged info.json can raise.
+_DAMAGED = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
 def _root():
@@ -76,10 +78,17 @@ class Wallpaper:
 def _load(identifier):
     with open(os.path.join(_root(), identifier, 'info.json'), encoding='utf-8') as file:
         data = json.load(file)
-    return Wallpaper(
+    wallpaper = Wallpaper(
         identifier, data['name'], data['source'],
         metadata.Schedule.from_dict(data['schedule']),
         {int(index): name for index, name in data['images'].items()})
+    # Everything else relies on these.
+    needed = wallpaper.schedule.images
+    if not (isinstance(wallpaper.name, str) and wallpaper.schedule.kind in metadata.KINDS
+            and needed and all(os.path.basename(wallpaper.images[i]) == wallpaper.images[i]
+                               for i in needed)):
+        raise ValueError('damaged')
+    return wallpaper
 
 
 def find(identifier):
@@ -88,7 +97,7 @@ def find(identifier):
         return None
     try:
         return _load(identifier)
-    except (OSError, ValueError, KeyError):
+    except _DAMAGED:
         return None
 
 
@@ -105,7 +114,7 @@ def wallpapers():
         try:
             modified = os.path.getmtime(os.path.join(_root(), name, 'thumbnail.jpg'))
             found.append((modified, _load(name)))
-        except (OSError, ValueError, KeyError):
+        except _DAMAGED:
             continue
     return [wallpaper for _, wallpaper in sorted(found, key=lambda f: f[0], reverse=True)]
 

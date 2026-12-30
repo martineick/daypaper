@@ -175,7 +175,7 @@ def preview_stored(wallpaper, folder):
             info = json.load(file)
         schedule = metadata.Schedule.from_dict(info['schedule'])
         names = {index: info['images'][str(index)] for index in schedule.images}
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise HeifError('damaged', str(error)) from error
     _report('info', schedule=schedule.to_dict())
 

@@ -104,6 +104,9 @@ class HeifFile:
     def __init__(self, path):
         self._lib = _load()
         self._context = None
+        # Raises OSError if it is missing or can't be read, which libheif doesn't tell.
+        with open(path, 'rb'):
+            pass
         error = self._open(path)
         limited = error.code == _ERROR_MEMORY or error.subcode == _SUBERROR_LIMIT
         # Added in libheif 1.19. With older versions, the error stands.

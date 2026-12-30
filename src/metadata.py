@@ -11,6 +11,7 @@ SOLAR = 'solar'            # images tied to a position of the sun
 APPEARANCE = 'appearance'  # one light and one dark image
 EVEN = 'even'              # several images without a schedule
 SINGLE = 'single'          # an ordinary picture
+KINDS = (CLOCK, SOLAR, APPEARANCE, EVEN, SINGLE)
 
 
 @dataclass
