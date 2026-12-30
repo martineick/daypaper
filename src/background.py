@@ -11,6 +11,7 @@ from gi.repository import Gio, GLib
 from . import blend, library, portal, solar
 
 _INTERVAL = 60  # seconds
+_SETTLE = 10    # seconds to leave the desktop alone after logging in
 
 
 def application_id(app_id):
@@ -23,6 +24,7 @@ class Background(Gio.Application):
         self._app_id = app_id
         self._portal = None
         self._busy = False
+        self._settling = False
 
     def do_activate(self):
         if not self._portal:
@@ -36,7 +38,16 @@ class Background(Gio.Application):
             # Checking the clock, rather than waiting for the next change, copes
             # with suspend, daylight saving and a new time zone.
             GLib.timeout_add_seconds(_INTERVAL, self._on_interval)
+            # A new picture while the desktop is still appearing is abrupt. If the
+            # window started this process, it has set the picture, so this isn't seen.
+            self._settling = True
+            GLib.timeout_add(int(_SETTLE * 1000), self._on_settled)
         self.update()
+
+    def _on_settled(self):
+        self._settling = False
+        self.update()
+        return GLib.SOURCE_REMOVE
 
     def _restore(self):
         """Take up the wallpaper from before a conversion that was interrupted.
@@ -75,7 +86,7 @@ class Background(Gio.Application):
         if not wallpaper or not wallpaper.schedule.changes:
             self.quit()
             return
-        if self._busy:
+        if self._busy or self._settling:
             return  # checked again when that is done
         self._busy = True
         blend.prepare(wallpaper, self._settings, self._now(), self._portal.is_dark(),

@@ -201,12 +201,23 @@ class Day(unittest.TestCase):
             return day.mix_at(entries, hour * 3600 + minute * 60 + second)
         self.assertEqual(mix(6, 0), (0, 1, 0))
         self.assertEqual(mix(11, 45), (0, 1, 0))
-        self.assertEqual(mix(11, 46, 59), (0, 1, 1 / 15))
-        self.assertEqual(mix(11, 59, 59), (0, 1, 14 / 15))
+        self.assertEqual(mix(11, 47, 59), (0, 1, 0))
+        self.assertEqual(mix(11, 48), (0, 1, 3 / 15))
+        self.assertEqual(mix(11, 50, 59), (0, 1, 3 / 15))
+        self.assertEqual(mix(11, 59, 59), (0, 1, 12 / 15))
         self.assertEqual(mix(12, 0), (1, 0, 0))
-        self.assertEqual(mix(5, 50), (1, 0, 5 / 15))  # carried over from yesterday
-        self.assertEqual(day.mix_at([[0, 0], [43200, 1]], 86399), (1, 0, 14 / 15))
+        self.assertEqual(mix(5, 50), (1, 0, 3 / 15))  # carried over from yesterday
+        self.assertEqual(day.mix_at([[0, 0], [43200, 1]], 86399), (1, 0, 12 / 15))
         self.assertEqual(day.mix_at([[0, 3]], 100), (3, 3, 0))
+
+    def test_mix_steps(self):
+        entries = [[0, 0], [43200, 1]]
+
+        def fade(**step):
+            fractions = {day.mix_at(entries, s, **step)[2] for s in range(42000, 43200)}
+            return sorted(fractions - {0})
+        self.assertEqual(fade(), [n / 15 for n in (3, 6, 9, 12)])
+        self.assertEqual(fade(step=60), [n / 15 for n in range(1, 15)])
 
     def test_mix_can_be_longer(self):
         entries = [[0, 0], [43200, 1], [46800, 2]]
@@ -224,7 +235,7 @@ class Day(unittest.TestCase):
             clock = metadata.read_schedule(
                 xmp('h24', {'ti': [{'t': i / count, 'i': i} for i in every]}), count)
             self.assertEqual(clock.kind, metadata.CLOCK)
-            self.assertEqual(through_the_day(clock), (every, 14 * count))
+            self.assertEqual(through_the_day(clock), (every, 12 * count))
             solar_kind = metadata.read_schedule(xmp('solar', {'si': SOLAR['si'][:count]}), count)
             self.assertEqual(solar_kind.kind, metadata.SOLAR)
             noon = datetime(2026, 3, 20, 12)
@@ -243,6 +254,8 @@ class Day(unittest.TestCase):
     def test_mix_takes_at_most_half_the_time(self):
         entries = [[0, 0], [600, 1], [1200, 2]]
         self.assertEqual([day.mix_at(entries, 600 + 60 * m)[2] for m in range(10)],
+                         [0, 0, 0, 0, 0, 0, 0, 0, 0.6, 0.6])
+        self.assertEqual([day.mix_at(entries, 600 + 60 * m, step=60)[2] for m in range(10)],
                          [0, 0, 0, 0, 0, 0, 0.2, 0.4, 0.6, 0.8])
         tiny = [[0, 0], [30, 1], [60, 2]]
         self.assertEqual({day.mix_at(tiny, s)[2] for s in range(60)}, {0})
@@ -258,7 +271,7 @@ class Day(unittest.TestCase):
         with TimeZone('Europe/Oslo'):
             for date in ((2026, 3, 29), (2026, 10, 25)):
                 self.assertEqual(day.mix_now(self.clock, datetime(*date, 11, 50)),
-                                 (0, 1, 5 / 15))
+                                 (0, 1, 3 / 15))
 
     def test_only_scheduled_images_mix(self):
         even = metadata.read_schedule(b'', 2)

@@ -281,7 +281,10 @@ class Deleting(Case):
 
 
 class Running(Case):
-    def start(self, item, now=MORNING):
+    def start(self, item, now=MORNING, settle_time=0):
+        patch = mock.patch.object(background, '_SETTLE', settle_time)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.settings.set_string('current', item.id if item else '')
         process = background.Background(APP_ID)
         process.now = now
@@ -316,6 +319,25 @@ class Changing(Running):
         item = self.add(CLOCK)
         blend.save_shown(item.image_path(0))
         self.start(item)
+        self.assertEqual(self.files(), [])
+
+    def test_waits_after_login(self):
+        self.desktop('allow')
+        process = self.start(self.add(CLOCK), settle_time=1)
+        process.update()
+        settle()
+        self.assertEqual(self.files(), [])
+        process.quit.assert_not_called()
+        self.assertTrue(wait(self.files))
+        settle()
+        self.assertEqual(self.files(), ['0.jpg'])
+
+    def test_stopped_while_waiting(self):
+        self.desktop('allow')
+        process = self.start(self.add(CLOCK), settle_time=1)
+        self.settings.set_string('current', '')
+        settle()
+        process.quit.assert_called()
         self.assertEqual(self.files(), [])
 
     def test_dark_style(self):
@@ -757,7 +779,7 @@ class Mixing(Running):
             self.assertLessEqual(len(self.blends()), 3)
         self.minute(process, 0, 12)
         self.minute(process, 1, 12)
-        steps = [f'{item.id}-0-1-{round(n / 15 * 1000):03}.jpg' for n in range(1, 15)]
+        steps = [f'{item.id}-0-1-{round(n / 15 * 1000):03}.jpg' for n in (3, 6, 9, 12)]
         settle()
         self.assertEqual(self.files(), ['0.jpg', *steps, '1.jpg'])
         self.assertEqual(self.blends(), steps[-2:])

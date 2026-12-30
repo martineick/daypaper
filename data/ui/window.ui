@@ -29,7 +29,7 @@
     <property name="height-request">360</property>
     <child>
       <object class="AdwBreakpoint">
-        <condition>max-width: 540px</condition>
+        <condition>max-width: 540sp</condition>
         <signal name="apply" handler="on_narrow"/>
         <signal name="unapply" handler="on_wide"/>
       </object>
@@ -131,6 +131,9 @@
                                     <child>
                                       <object class="GtkListBox" id="library_list">
                                         <property name="selection-mode">none</property>
+                                        <accessibility>
+                                          <property name="label" translatable="yes">Your Wallpapers</property>
+                                        </accessibility>
                                         <style><class name="boxed-list"/></style>
                                       </object>
                                     </child>
@@ -175,6 +178,9 @@
                     <property name="valign">center</property>
                     <property name="width-request">48</property>
                     <property name="height-request">48</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Loading</property>
+                    </accessibility>
                   </object>
                 </property>
               </object>

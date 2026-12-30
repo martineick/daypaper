@@ -5,6 +5,7 @@ from datetime import datetime
 from . import metadata, solar
 
 BLEND = 15 * 60  # seconds before a change in which the next image fades in
+STEP = 3 * 60  # seconds between steps of the fade, each of which starts a process
 
 
 def day_entries(schedule, now=None, place=None):
@@ -40,11 +41,12 @@ def image_at(entries, seconds):
     return current
 
 
-def mix_at(entries, seconds, blend=BLEND):
+def mix_at(entries, seconds, blend=BLEND, step=STEP):
     """Return (image, next image, how much of the next one shows, from 0 to 1).
 
-    It moves in whole minutes, as the desktop picture does. `blend` is how many
-    seconds before a change it starts, at most half the time between two changes.
+    `blend` is how many seconds before a change it starts, at most half the time
+    between two changes. It moves in whole steps of `step` seconds from there, as
+    the desktop picture does.
     """
     if len(entries) < 2:
         return entries[0][1], entries[0][1], 0
@@ -52,8 +54,8 @@ def mix_at(entries, seconds, blend=BLEND):
     start, image = entries[position]
     end, following = entries[(position + 1) % len(entries)]
     duration = min(blend, (end - start) % 86400 / 2)
-    minutes = (duration - (end - seconds) % 86400) // 60
-    return image, following, max(0, minutes * 60 / duration)
+    elapsed = (duration - (end - seconds) % 86400) // step * step
+    return image, following, max(0, elapsed / duration)
 
 
 def mix_now(schedule, now=None, dark=False, place=None):

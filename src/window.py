@@ -59,6 +59,17 @@ def _error_text(code):
     }.get(code, _('Something went wrong while reading the file.'))
 
 
+def _set_accessible(widget, property, text):
+    # Labels that GTK and libadwaita refer to themselves would win over the text.
+    relation = {
+        Gtk.AccessibleProperty.LABEL: Gtk.AccessibleRelation.LABELLED_BY,
+        Gtk.AccessibleProperty.DESCRIPTION: Gtk.AccessibleRelation.DESCRIBED_BY,
+    }.get(property)
+    if relation is not None:
+        widget.reset_relation(relation)
+    widget.update_property([property], [text])
+
+
 def _resize_thumbnail(row, narrow):
     width, height = (96, 54) if narrow else (160, 90)
     row.thumbnail.set_size_request(width, height)
@@ -85,12 +96,19 @@ class WallpaperRow(Adw.ActionRow):
         self.set_subtitle(f'{_kind_text(item.schedule.kind)} · '
                           f'{GLib.format_size(item.disk_size)}')
         self.thumbnail.set_filename(item.thumbnail)
+        # The same buttons are on every row, so say which wallpaper they are for.
+        for button, text in ((self.stop_button, _('Stop Changing “{}”')),
+                             (self.delete_button, _('Delete “{}”'))):
+            _set_accessible(button, Gtk.AccessibleProperty.LABEL, text.format(item.name))
         self.set_active(active)
         self.set_narrow(narrow)
 
     def set_active(self, active):
         self.active_mark.set_visible(active)
         self.stop_button.set_visible(active and self.item.schedule.changes)
+        details = [_('Current wallpaper')] if active else []
+        _set_accessible(self, Gtk.AccessibleProperty.DESCRIPTION,
+                        ' · '.join([*details, self.get_subtitle()]))
 
     def set_narrow(self, narrow):
         _resize_thumbnail(self, narrow)
@@ -116,6 +134,9 @@ class ConvertingRow(Adw.PreferencesRow):
         self._conversion = conversion
         self.set_title(GLib.markup_escape_text(conversion.name))
         self.name_label.set_label(conversion.name)
+        _set_accessible(self.progress_bar, Gtk.AccessibleProperty.LABEL, conversion.name)
+        _set_accessible(self.cancel_button, Gtk.AccessibleProperty.LABEL,
+                        _('Cancel “{}”').format(conversion.name))
         self.cancel_button.connect('clicked', lambda _button: conversion.cancel())
         self.set_narrow(narrow)
         if conversion.previews:
@@ -236,6 +257,7 @@ class Window(Adw.ApplicationWindow):
     # Library
 
     def _show_library(self):
+        focused = self._focused_row()
         self.library_list.remove_all()
         self._converting_row = None
         converting = self._conversion and not self._conversion.stored
@@ -252,6 +274,29 @@ class Window(Adw.ApplicationWindow):
         used = bool(items or converting)
         self.home_stack.set_visible_child_name('library' if used else 'empty')
         self.home_open_button.set_visible(used)
+        if focused:
+            self._focus_row(*focused)
+
+    def _focused_row(self):
+        """Return the (position, wallpaper ID) of the row with the keyboard focus."""
+        focus = self.get_focus()
+        for position, row in enumerate(self.library_list):
+            if focus and (focus is row or focus.is_ancestor(row)):
+                return position, None if row is self._converting_row else row.item.id
+        return None
+
+    def _focus_row(self, position, identifier):
+        """Focus a wallpaper, or what took its place, so that the keyboard stays there."""
+        rows = list(self.library_list)
+        if not rows:
+            self.home_stack.child_focus(Gtk.DirectionType.TAB_FORWARD)
+            return
+        row = next((row for row in rows if row is not self._converting_row
+                    and row.item.id == identifier), rows[min(position, len(rows) - 1)])
+        if row is self._converting_row:
+            row.cancel_button.grab_focus()
+        else:
+            row.grab_focus()
 
     def _on_current_changed(self, *_args):
         for row in self.library_list:
@@ -299,6 +344,8 @@ class Window(Adw.ApplicationWindow):
     def _on_undo_delete(self, _toast, item):
         self._deleting.pop(item.id, None)
         self._show_library()
+        if self.library_list.get_mapped():
+            self._focus_row(0, item.id)  # the button that had the focus is gone
 
     def _on_delete_final(self, _toast, item):
         if not self._deleting.get(item.id):
@@ -405,6 +452,9 @@ class Window(Adw.ApplicationWindow):
         if event['event'] == 'info':
             self._show_schedule(metadata.Schedule.from_dict(event['schedule']))
         elif event['event'] == 'image':
+            if not self._previews:
+                self._announce(_('Preview ready'), _summary(self._schedule),
+                               self.notice.get_title() if self.notice.get_revealed() else '')
             self._previews[event['index']] = event['picture']
             self._update_summary()
             self._update_picture()
@@ -427,9 +477,15 @@ class Window(Adw.ApplicationWindow):
 
     def _show_error(self, code):
         self.error_status.set_description(_error_text(code))
+        self._announce(self.error_status.get_title(), _error_text(code))
         self.preview_stack.set_visible_child_name('error')
         self.set_button.set_visible(False)
         self.notice.set_revealed(False)
+
+    def _announce(self, *texts):
+        """Tell screen readers what appeared. Toasts do this by themselves."""
+        self.announce('\n'.join(text for text in texts if text),
+                      Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
     def _show_schedule(self, schedule):
         self._schedule = schedule
@@ -463,6 +519,7 @@ class Window(Adw.ApplicationWindow):
     def _on_preferences_changed(self, *_args):
         if self._schedule and self._schedule.is_dynamic:
             self._load_entries()
+            self._update_time()
             self._update_picture()
 
     def _uses_twelve_hours(self):
@@ -476,16 +533,22 @@ class Window(Adw.ApplicationWindow):
         moment = GLib.DateTime.new_local(2000, 1, 1, minutes // 60, minutes % 60, 0)
         text = moment.format('%-I:%M %p' if self._twelve_hours else '%H:%M')
         self.time_label.set_label(text)
-        if not self._is_playing():  # or a screen reader would read out every step
-            self.time_scale.update_property([Gtk.AccessibleProperty.VALUE_TEXT], [text])
+        # While playing, a screen reader would read out every step.
+        if self._schedule and self._schedule.is_dynamic and not self._is_playing():
+            images = self._schedule.images
+            number = images.index(day.image_at(self._entries, minutes * 60)) + 1
+            _set_accessible(self.time_scale, Gtk.AccessibleProperty.VALUE_TEXT,
+                            _('{time}, image {number} of {total}').format(
+                                time=text, number=number, total=len(images)))
 
     def _update_picture(self):
         if not self._schedule or not self._previews:
             return
         if self._schedule.is_dynamic:
             seconds = self.time_scale.get_value() * 60
-            wanted, following, fraction = day.mix_at(
-                self._entries, seconds, _PLAYED_BLEND if self._is_playing() else day.BLEND)
+            # Playing mixes in this process, so it can take finer steps than the desktop.
+            blend, step = (_PLAYED_BLEND, 60) if self._is_playing() else (day.BLEND, day.STEP)
+            wanted, following, fraction = day.mix_at(self._entries, seconds, blend, step)
             if (fraction and self._schedule.kind != metadata.EVEN
                     and self._settings.get_boolean('blend')
                     and wanted in self._previews and following in self._previews):
