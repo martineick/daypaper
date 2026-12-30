@@ -72,6 +72,11 @@ Daypaper updates together with your other Flatpak apps.
 
 ## Find wallpapers
 
+**Try this one first:**
+[Monument Valley.heic](https://github.com/martineick/daypaper/raw/main/docs/Monument%20Valley.heic)
+(8 MB) is the wallpaper in the screenshots, with eight images from night to night. Download
+it, then open it in Daypaper.
+
 [Dynamic Wallpaper Club](https://www.dynamicwallpaper.club/) has many, made by its
 users. HEIC wallpapers copied from a Mac work too.
 
@@ -84,9 +89,11 @@ users. HEIC wallpapers copied from a Mac work too.
 3. **Close the window.** The picture keeps changing in the background, also after you log
    in again.
 
-Press **Stop** before you choose another wallpaper elsewhere, or Daypaper will change it
-back. For the sun's position it uses your time zone's main city, or another city or
-location you choose in Preferences.
+Before you choose another wallpaper elsewhere, open the current one in Daypaper and press
+**Stop Changing**, or it will be changed back.
+
+For the sun's position it uses your time zone's main city, or another city or location you
+choose in Preferences.
 
 ## Supported desktops
 
@@ -115,6 +122,11 @@ This needs GTK 4, libadwaita 1.8, PyGObject, Pillow, gettext, the GLib developme
 with HEVC support. On Fedora, that is `libheif-freeworld` from
 [RPM Fusion](https://rpmfusion.org/Configuration).
 
+## Status
+
+Daypaper is small and meant to stay that way. It gets fixes and yearly runtime updates,
+but few new features.
+
 ## Credits and license
 
 The idea, design direction, research, feedback and testing are by Martin Eick. The code
@@ -123,3 +135,8 @@ is written by Claude, with Claude Code.
 Daypaper is free software under the [GNU GPL](LICENSE), version 3 or later. The icons
 used on KDE Plasma come from [Breeze](data/breeze/README), under the LGPL 3 or later.
 The list of cities comes from [GeoNames](data/cities/README), under CC BY 4.0.
+
+The example wallpaper, which is also in the screenshots, is made from
+[Mittens Time Lapse](https://commons.wikimedia.org/wiki/File:Mittens_Time_Lapse.webm) by
+John Fowler, under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Its colours
+were changed for different times of day, and it is shared under the same license.
