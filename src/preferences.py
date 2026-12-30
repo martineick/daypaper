@@ -5,7 +5,7 @@ from gettext import gettext as _
 
 from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
-from . import cities, portal, solar
+from . import cities, library, metadata, portal, solar
 
 _RESOURCES = '/io/github/martineick/daypaper'
 _CITIES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -81,6 +81,7 @@ class Preferences(Adw.PreferencesDialog):
     __gtype_name__ = 'DaypaperPreferences'
 
     blend_row = Gtk.Template.Child()
+    location_group = Gtk.Template.Child()
     source_row = Gtk.Template.Child()
     city_row = Gtk.Template.Child()
     latitude_row = Gtk.Template.Child()
@@ -100,7 +101,18 @@ class Preferences(Adw.PreferencesDialog):
         self._settings.bind('blend', self.blend_row, 'active', Gio.SettingsBindFlags.DEFAULT)
         self._handlers = [self._settings.connect(f'changed::{key}', self._update)
                           for key in ('location', 'location-source')]
+        self._handlers.append(self._settings.connect('changed::current', self._update_use))
+        self._update_use()
         self._update()
+
+    def _update_use(self, *_args):
+        """Say what the location is for, and if the wallpaper in use ignores it."""
+        text = _('Used for wallpapers that follow the sun. It stays on this computer.')
+        current = library.find(self._settings.get_string('current'))
+        if current and current.schedule.kind != metadata.SOLAR:
+            text += '\n' + _('The current wallpaper doesn’t follow the sun, '
+                            'so the location isn’t used.')
+        self.location_group.set_description(text)
 
     def _update(self, *_args):
         if self._cancel:

@@ -13,6 +13,7 @@ from .mix import Mix
 
 _RESOURCES = '/io/github/martineick/daypaper'
 _FIND_URL = 'https://www.dynamicwallpaper.club/'
+PREPARED = 'prepared'  # the notification about a conversion
 _PLAY_TIME = 18000  # milliseconds for a whole day
 _PLAY_BLEND = 600   # milliseconds a fade takes at least while playing
 # The same as part of the day, in seconds.
@@ -25,7 +26,7 @@ def _kind_text(kind):
         metadata.CLOCK: _('Follows the clock'),
         metadata.SOLAR: _('Follows the sun'),
         metadata.APPEARANCE: _('Follows light and dark style'),
-        metadata.EVEN: _('Spread over the day'),
+        metadata.EVEN: _('Changes evenly through the day'),
         metadata.SINGLE: _('Doesn’t change'),
     }[kind]
 
@@ -36,27 +37,28 @@ def _summary(schedule):
     return f'{images} · {_kind_text(schedule.kind)}'
 
 
-def _result_text(result):
+def result_text(result):
     return {
         portal.SUCCESS: _('Wallpaper set'),
         portal.DENIED: _('The wallpaper wasn’t changed. Check that Daypaper is allowed to '
                          'change it in your system’s settings.'),
         portal.UNAVAILABLE: _('Your desktop doesn’t let apps change the wallpaper'),
-        wallpaper.NOT_KEPT: _('Wallpaper set, but it may stop changing after you log out'),
+        wallpaper.NOT_KEPT: _('Wallpaper set. Allow Daypaper to run in the background '
+                               'to keep it changing.'),
         wallpaper.FAILED: _('Couldn’t set the wallpaper'),
     }[result]
 
 
-def _error_text(code):
+def error_text(code):
     return {
-        'not-heic': _('This isn’t a HEIC file, or it is damaged.'),
-        'damaged': _('The file is damaged and can’t be read.'),
+        'not-heic': _('This isn’t a HEIC file, or it is damaged'),
+        'damaged': _('The file is damaged and can’t be read'),
         'codec': _('Support for HEIC images is missing. Install HEVC support for libheif, '
                    'then try again.'),
-        'disk-full': _('There isn’t enough free disk space.'),
-        'write': _('The wallpaper couldn’t be read or saved.'),
-        'memory': _('There isn’t enough free memory.'),
-    }.get(code, _('Something went wrong while reading the file.'))
+        'disk-full': _('There isn’t enough free disk space'),
+        'write': _('The wallpaper couldn’t be read or saved'),
+        'memory': _('There isn’t enough free memory'),
+    }.get(code, _('Something went wrong while reading the file'))
 
 
 def _set_accessible(widget, property, text):
@@ -86,7 +88,6 @@ class WallpaperRow(Adw.ActionRow):
     thumbnail_height = Gtk.Template.Child()
     active_mark = Gtk.Template.Child()
     active_label = Gtk.Template.Child()
-    stop_button = Gtk.Template.Child()
     delete_button = Gtk.Template.Child()
 
     def __init__(self, item, active, narrow):
@@ -96,16 +97,14 @@ class WallpaperRow(Adw.ActionRow):
         self.set_subtitle(f'{_kind_text(item.schedule.kind)} · '
                           f'{GLib.format_size(item.disk_size)}')
         self.thumbnail.set_filename(item.thumbnail)
-        # The same buttons are on every row, so say which wallpaper they are for.
-        for button, text in ((self.stop_button, _('Stop Changing “{}”')),
-                             (self.delete_button, _('Delete “{}”'))):
-            _set_accessible(button, Gtk.AccessibleProperty.LABEL, text.format(item.name))
+        # The same button is on every row, so say which wallpaper it is for.
+        _set_accessible(self.delete_button, Gtk.AccessibleProperty.LABEL,
+                        _('Delete “{}”').format(item.name))
         self.set_active(active)
         self.set_narrow(narrow)
 
     def set_active(self, active):
         self.active_mark.set_visible(active)
-        self.stop_button.set_visible(active and self.item.schedule.changes)
         details = [_('Current wallpaper')] if active else []
         _set_accessible(self, Gtk.AccessibleProperty.DESCRIPTION,
                         ' · '.join([*details, self.get_subtitle()]))
@@ -147,7 +146,8 @@ class ConvertingRow(Adw.PreferencesRow):
         done, total = self._conversion.done, self._conversion.total
         self.progress_bar.set_fraction(done / total)
         self.status_label.set_label(
-            _('Image {done} of {total}').format(done=min(done + 1, total), total=total))
+            _('Image {done} of {total} · You can close the window').format(
+                done=min(done + 1, total), total=total))
         picture = self._conversion.previews.get(self._conversion.index)
         if picture:
             self.thumbnail.set_paintable(picture)
@@ -179,6 +179,7 @@ class Window(Adw.ApplicationWindow):
     summary_label = Gtk.Template.Child()
     options_group = Gtk.Template.Child()
     size_row = Gtk.Template.Child()
+    stop_button = Gtk.Template.Child()
     set_button = Gtk.Template.Child()
 
     def __init__(self, **kwargs):
@@ -226,13 +227,18 @@ class Window(Adw.ApplicationWindow):
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect('drop', self._on_drop)
-        self.add_controller(drop)
+        self.toasts.add_controller(drop)  # covers the window, and can show an outline
 
+        self.connect('notify::is-active', self._on_active_changed)
         self._watch_conversion()
         if not self._conversion:
             library.clean_up()
         self._show_library()
         preferences.refresh_location(self._portal, self._settings)
+
+    def _on_active_changed(self, *_args):
+        if self.is_active():
+            self.get_application().withdraw_notification(PREPARED)
 
     # Size
 
@@ -268,7 +274,6 @@ class Window(Adw.ApplicationWindow):
         for item in items:
             row = WallpaperRow(item, self._controller.is_active(item), self._narrow)
             row.connect('activated', self._on_row_activated)
-            row.stop_button.connect('clicked', self._on_stop)
             row.delete_button.connect('clicked', self._on_delete, row)
             self.library_list.append(row)
         used = bool(items or converting)
@@ -315,15 +320,17 @@ class Window(Adw.ApplicationWindow):
         def on_applied(result):
             application.release()
             if result:
-                self._toast(_result_text(result))
+                self._toast(result_text(result))
 
         application.hold()  # finish even if the window is closed
         self._controller.apply(item, on_applied)
 
-    def _on_stop(self, _button):
+    @Gtk.Template.Callback()
+    def on_stop_clicked(self, _button):
         application = self.get_application()
         application.hold()  # finish even if the window is closed
         self._controller.stop(lambda _result: application.release())
+        self.set_button.grab_focus()  # the other button is gone
         self._toast(_('The wallpaper will stay as it is now'))
 
     def _toast(self, title):
@@ -429,6 +436,7 @@ class Window(Adw.ApplicationWindow):
     def _update_set_button(self):
         """The wallpaper in use can be set again, if something else changed the desktop."""
         current = bool(self._item) and self._controller.is_active(self._item)
+        self.stop_button.set_visible(current and self._item.schedule.changes)
         self.set_button.set_label(_('_Set Again') if current else _('_Set as Wallpaper'))
         if current:
             self.set_button.remove_css_class('suggested-action')
@@ -476,8 +484,8 @@ class Window(Adw.ApplicationWindow):
         self.summary_label.set_label(text)
 
     def _show_error(self, code):
-        self.error_status.set_description(_error_text(code))
-        self._announce(self.error_status.get_title(), _error_text(code))
+        self.error_status.set_description(error_text(code))
+        self._announce(self.error_status.get_title(), error_text(code))
         self.preview_stack.set_visible_child_name('error')
         self.set_button.set_visible(False)
         self.notice.set_revealed(False)
@@ -591,7 +599,7 @@ class Window(Adw.ApplicationWindow):
         playing = self._is_playing()
         self.play_button.set_icon_name(
             'media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
-        self.play_button.set_tooltip_text(_('Pause') if playing else _('Play Day After Day'))
+        self.play_button.set_tooltip_text(_('Pause') if playing else _('Play Day'))
         self._update_time()
 
     @Gtk.Template.Callback()
@@ -638,7 +646,7 @@ class Window(Adw.ApplicationWindow):
                 schedule=self._schedule, displays=self._display_sizes(),
                 previews=self._previews)
         except (OSError, GLib.Error):
-            self._toast(_error_text('write'))
+            self._toast(error_text('write'))
             return
         self._watch_conversion()
         self._show_library()
@@ -660,18 +668,18 @@ class Window(Adw.ApplicationWindow):
             self._converting_row.update()
 
     def _on_conversion_begun(self, _conversion, result):
-        self._toast(_('Wallpaper set. Preparing the rest…')
-                    if result == portal.SUCCESS else _result_text(result))
+        self._toast(_('Wallpaper set, preparing other images')
+                    if result == portal.SUCCESS else result_text(result))
 
     def _on_conversion_ended(self, conversion, code, result):
         self._conversion = None
         self._show_library()
         if code:
-            self._toast(_error_text(code))
+            self._toast(error_text(code))
         elif result == portal.SUCCESS and conversion.total > 1:
             self._toast(_('“{}” is ready').format(conversion.name))
         elif result:
-            self._toast(_result_text(result))
+            self._toast(result_text(result))
         else:
             self.toasts.dismiss_all()  # what it says no longer applies
 

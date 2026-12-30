@@ -13,24 +13,23 @@
               <object class="AdwSwitchRow" id="blend_row">
                 <property name="title" translatable="yes">_Fade Between Images</property>
                 <property name="use-underline">True</property>
-                <property name="subtitle" translatable="yes">Bring in the next image over the last 15 minutes</property>
+                <property name="subtitle" translatable="yes">Starts 15 minutes before a change, for clock and sun wallpapers</property>
               </object>
             </child>
           </object>
         </child>
         <child>
-          <object class="AdwPreferencesGroup">
+          <object class="AdwPreferencesGroup" id="location_group">
             <property name="title" translatable="yes">Location</property>
-            <property name="description" translatable="yes">Used for wallpapers that follow the sun. It stays on this computer.</property>
             <child>
               <object class="AdwComboRow" id="source_row">
-                <property name="title" translatable="yes">_Source</property>
+                <property name="title" translatable="yes">_Based On</property>
                 <property name="use-underline">True</property>
                 <property name="model">
                   <object class="GtkStringList">
                     <items>
                       <item translatable="yes">Time Zone</item>
-                      <item translatable="yes">Automatic</item>
+                      <item translatable="yes">Current Location</item>
                       <item translatable="yes">City</item>
                       <item translatable="yes">Coordinates</item>
                     </items>
@@ -56,7 +55,7 @@
               <object class="AdwSpinRow" id="latitude_row">
                 <property name="title" translatable="yes">_Latitude</property>
                 <property name="use-underline">True</property>
-                <property name="subtitle" translatable="yes">Negative in the south</property>
+                <property name="subtitle" translatable="yes">Negative south of the equator</property>
                 <property name="digits">2</property>
                 <property name="adjustment">
                   <object class="GtkAdjustment">
@@ -73,7 +72,7 @@
               <object class="AdwSpinRow" id="longitude_row">
                 <property name="title" translatable="yes">L_ongitude</property>
                 <property name="use-underline">True</property>
-                <property name="subtitle" translatable="yes">Negative in the west</property>
+                <property name="subtitle" translatable="yes">Negative west of Greenwich</property>
                 <property name="digits">2</property>
                 <property name="adjustment">
                   <object class="GtkAdjustment">

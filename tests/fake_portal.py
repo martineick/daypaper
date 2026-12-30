@@ -30,7 +30,8 @@ XML = '''<node>
 <arg type="o" direction="out"/></method></interface>
 <interface name="org.freedesktop.portal.Background"><method name="RequestBackground">
 <arg type="s" direction="in"/><arg type="a{sv}" direction="in"/>
-<arg type="o" direction="out"/></method></interface>
+<arg type="o" direction="out"/></method><method name="SetStatus">
+<arg type="a{sv}" direction="in"/></method></interface>
 <interface name="org.freedesktop.portal.Settings"><method name="Read">
 <arg type="s" direction="in"/><arg type="s" direction="in"/>
 <arg type="v" direction="out"/></method></interface>
@@ -82,6 +83,10 @@ def on_call(bus, sender, _path, _interface, method, parameters, invocation):
             invocation.return_dbus_error('org.freedesktop.portal.Error.NotFound', 'No setting')
         return
     options = values[-1]
+    if method == 'SetStatus':
+        log(method=method, message=options['message'])
+        invocation.return_value(None)
+        return
     results = {}
     refused = MODE == 'deny'
     session = f'{PATH}/session/{sender[1:].replace(".", "_")}/'

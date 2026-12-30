@@ -16,3 +16,10 @@ scale.timeline > marks.bottom indicator {
 
 /* Adwaita asks for 150 px, too much for a narrow window */
 .converting progressbar > trough { min-width: 60px; }
+
+/* Shows that a file can be dropped. An outline is drawn above what is inside. */
+.drop-area:drop(active) {
+  outline: 3px solid var(--accent-color);
+  outline-offset: -3px;
+  border-radius: var(--window-radius);
+}

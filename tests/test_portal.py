@@ -321,6 +321,12 @@ class Changing(Running):
         self.start(item)
         self.assertEqual(self.files(), [])
 
+    def test_says_what_it_does(self):
+        self.desktop('allow')
+        self.start(self.add(CLOCK))
+        status, = self.requests('SetStatus')
+        self.assertLessEqual(len(status['message']), 96)  # the portal's limit
+
     def test_waits_after_login(self):
         self.desktop('allow')
         process = self.start(self.add(CLOCK), settle_time=1)

@@ -57,8 +57,9 @@ class Application(Adw.Application):
 
     def convert(self, **details):
         """Start a conversion, which carries on if the window is closed."""
-        def on_ended(*_args):
+        def on_ended(ended, code, result):
             self.conversion = None
+            self._notify(ended, code, result)
             self.release()
 
         self.conversion = conversion.Conversion(
@@ -66,6 +67,20 @@ class Application(Adw.Application):
         self.conversion.connect('ended', on_ended)
         self.hold()
         return self.conversion
+
+    def _notify(self, ended, code, result):
+        """Tell how a conversion went, unless the window is in use and does so itself."""
+        from .window import PREPARED, error_text, result_text
+        if not (code or result) or any(w.is_active() for w in self.get_windows()):
+            return  # an empty result means that it was cancelled or replaced
+        if code or result != portal.SUCCESS:
+            title = _('Wallpaper Not Ready') if code else _('Wallpaper Needs Attention')
+            text = error_text(code) if code else result_text(result)
+        else:
+            title, text = _('Wallpaper Ready'), _('All images are prepared')
+        notification = Gio.Notification.new(title)
+        notification.set_body(f'{ended.name}: {text}')
+        self.send_notification(PREPARED, notification)
 
     def _window(self):
         from .window import Window

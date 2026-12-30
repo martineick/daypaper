@@ -4,6 +4,7 @@ data/ui/wallpaper-row.ui
 data/ui/converting-row.ui
 data/ui/preferences.ui
 data/ui/shortcuts-dialog.ui
+src/background.py
 src/main.py
 src/window.py
 src/preferences.py

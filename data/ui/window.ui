@@ -50,6 +50,7 @@
     </child>
     <property name="content">
       <object class="AdwToastOverlay" id="toasts">
+        <style><class name="drop-area"/></style>
         <property name="child">
           <object class="AdwNavigationView" id="navigation">
             <child>
@@ -109,7 +110,7 @@
                                       <object class="GtkButton">
                                         <property name="label" translatable="yes">_Find Wallpapers</property>
                                         <property name="use-underline">True</property>
-                                        <property name="tooltip-text" translatable="yes">Open dynamicwallpaper.club in your browser</property>
+                                        <property name="tooltip-text" translatable="yes">Open dynamicwallpaper.club in Browser</property>
                                         <property name="action-name">win.find</property>
                                         <style><class name="pill"/></style>
                                       </object>
@@ -256,7 +257,7 @@
                                     <child>
                                       <object class="GtkButton" id="play_button">
                                         <property name="icon-name">media-playback-start-symbolic</property>
-                                        <property name="tooltip-text" translatable="yes">Play Day After Day</property>
+                                        <property name="tooltip-text" translatable="yes">Play Day</property>
                                         <property name="valign">center</property>
                                         <signal name="clicked" handler="on_play_clicked"/>
                                         <style><class name="flat"/></style>
@@ -321,12 +322,12 @@
                                       <object class="AdwComboRow" id="size_row">
                                         <property name="title" translatable="yes">_Image Size</property>
                                         <property name="use-underline">True</property>
-                                        <property name="subtitle" translatable="yes">Original images take more disk space</property>
+                                        <property name="subtitle" translatable="yes">Full size takes more disk space</property>
                                         <property name="model">
                                           <object class="GtkStringList">
                                             <items>
-                                              <item translatable="yes">Display</item>
-                                              <item translatable="yes">Original</item>
+                                              <item translatable="yes">Fit Display</item>
+                                              <item translatable="yes">Full Size</item>
                                             </items>
                                           </object>
                                         </property>
@@ -347,18 +348,52 @@
           </object>
         </property>
         <child type="bottom">
-          <object class="GtkButton" id="set_button">
-            <property name="visible">False</property>
-            <property name="label" translatable="yes">_Set as Wallpaper</property>
-            <property name="use-underline">True</property>
-            <property name="halign">center</property>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="spacing">12</property>
             <property name="margin-top">12</property>
             <property name="margin-bottom">12</property>
-            <signal name="clicked" handler="on_set_clicked"/>
-            <style>
-              <class name="pill"/>
-              <class name="suggested-action"/>
-            </style>
+            <property name="margin-start">12</property>
+            <property name="margin-end">12</property>
+            <child>
+              <object class="GtkLabel" id="stop_label">
+                <property name="visible" bind-source="stop_button" bind-property="visible" bind-flags="sync-create"/>
+                <property name="label" translatable="yes">Stop before choosing a wallpaper outside Daypaper, or it will be changed back</property>
+                <property name="wrap">True</property>
+                <property name="justify">center</property>
+                <style><class name="dimmed"/></style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="spacing">12</property>
+                <property name="halign">center</property>
+                <child>
+                  <object class="GtkButton" id="stop_button">
+                    <property name="visible">False</property>
+                    <property name="label" translatable="yes">S_top Changing</property>
+                    <property name="use-underline">True</property>
+                    <signal name="clicked" handler="on_stop_clicked"/>
+                    <accessibility>
+                      <relation name="described-by">stop_label</relation>
+                    </accessibility>
+                    <style><class name="pill"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="set_button">
+                    <property name="visible">False</property>
+                    <property name="label" translatable="yes">_Set as Wallpaper</property>
+                    <property name="use-underline">True</property>
+                    <signal name="clicked" handler="on_set_clicked"/>
+                    <style>
+                      <class name="pill"/>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
           </object>
         </child>
       </object>

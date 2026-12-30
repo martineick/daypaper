@@ -1,4 +1,4 @@
-project('daypaper', version: '1.5.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.6')
+project('daypaper', version: '1.6.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.6')
 
 app_id = 'io.github.martineick.daypaper'
 prefix = get_option('prefix')
@@ -48,6 +48,10 @@ install_data('data/icons' / app_id + '-symbolic.svg',
 configure_file(input: 'data' / app_id + '.Background.service.in',
   output: app_id + '.Background.service', configuration: config,
   install: true, install_dir: datadir / 'dbus-1' / 'services')
+
+# Lets a click on a notification open the window after the application has quit.
+configure_file(input: 'data' / app_id + '.service.in', output: app_id + '.service',
+  configuration: config, install: true, install_dir: datadir / 'dbus-1' / 'services')
 
 gnome.post_install(glib_compile_schemas: true, gtk_update_icon_cache: true,
   update_desktop_database: true)

@@ -5,6 +5,7 @@ desktop. It must not import GTK, to stay small.
 """
 
 from datetime import datetime
+from gettext import gettext as _
 
 from gi.repository import Gio, GLib
 
@@ -31,6 +32,7 @@ class Background(Gio.Application):
             self.hold()
             self._portal = portal.Portal(self._app_id)
             self._portal.watch(portal.APPEARANCE, self.update)
+            self._portal.set_status(_('Changing the wallpaper through the day'))
             self._settings = Gio.Settings.new(self._app_id)
             self._restore()
             for key in ('current', 'blend', 'location', 'location-source'):

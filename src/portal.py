@@ -124,6 +124,12 @@ class Portal:
 
         self._request('org.freedesktop.portal.Background', 'RequestBackground', build, on_result)
 
+    def set_status(self, message):
+        """Say what the app does in the background, where the desktop lists such apps."""
+        self._bus.call(_BUS, _PATH, 'org.freedesktop.portal.Background', 'SetStatus',
+                       GLib.Variant('(a{sv})', ({'message': GLib.Variant('s', message)},)),
+                       None, Gio.DBusCallFlags.NONE, -1, None, None)  # not everywhere
+
     def locate(self, callback):
         """Find out roughly where the computer is, once.
 
